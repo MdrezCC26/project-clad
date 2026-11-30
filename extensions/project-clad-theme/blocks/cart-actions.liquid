@@ -75,13 +75,26 @@
       <p class="projectclad-cart-notice">Your cart contains custom parts. Checkout is blocked until parts are created.</p>
     {% endif %}
     {% if cart.item_count > 0 %}
+      {% comment %}
+        Order now: the save modal in order-now mode (site contact required), then the project's
+        Order now. Hidden with custom parts, which block ordering until they are created.
+      {% endcomment %}
+      {% unless has_custom_parts %}
+        <button
+          class="projectclad-button projectclad-button--primary"
+          type="button"
+          data-projectclad-order-now
+        >
+          <span class="projectclad-cart-actions__icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="m13 6 6 6-6 6"/></svg></span><span class="projectclad-cart-actions__label">Order now</span>
+        </button>
+      {% endunless %}
       <button class="projectclad-button" type="button" data-projectclad-save>
-        Save Order
+        <span class="projectclad-cart-actions__icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17.5 3H6.5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2V7.5L17.5 3z"/><path d="M14 3v4h4"/><path d="M8 13h8"/><path d="M8 17h5"/></svg></span><span class="projectclad-cart-actions__label">Save Order</span>
       </button>
       <form method="post" action="/cart/clear" class="projectclad-cart-actions__clear-form">
         <input type="hidden" name="return_to" value="/cart" />
         <button class="projectclad-button projectclad-button--danger" type="submit">
-          Clear cart
+          <span class="projectclad-cart-actions__icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M6 6l1 14h10l1-14"/></svg></span><span class="projectclad-cart-actions__label">Clear cart</span>
         </button>
       </form>
     {% endif %}
@@ -90,7 +103,7 @@
       href="{% if customer %}{{ view_projects_url }}{% else %}{{ login_url }}{% endif %}"
       data-projectclad-view-projects
     >
-      View Projects
+      <span class="projectclad-cart-actions__icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg></span><span class="projectclad-cart-actions__label">View Projects</span>
     </a>
   </div>
 

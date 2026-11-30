@@ -49,6 +49,12 @@ const FIELD_ALIASES: Array<[string, string]> = [
 export type OpcPrefillPayload = {
   fields: Record<string, string>;
   qty?: number;
+  /**
+   * Edit part on an editable order: the project line this edit should replace. The theme's
+   * prefill script tags the resulting cart line with `_pc_replaces`, and api/save-job swaps
+   * the line in place when the part is saved back to the same order.
+   */
+  replaces?: { item: string; order?: string };
 };
 
 function looksLikeUrl(value: string): boolean {
@@ -158,6 +164,7 @@ export function buildOpcPrefillHref(
   properties: OrderLineProperty[] | null | undefined,
   qty?: number,
   displayName?: string | null,
+  replaces?: { itemId: string; orderName?: string } | null,
 ): string | null {
   const base = (productUrl || "").trim();
   if (!base) return null;
@@ -171,6 +178,12 @@ export function buildOpcPrefillHref(
   const payload: OpcPrefillPayload = { fields };
   if (qty != null && Number.isFinite(qty) && qty > 0) {
     payload.qty = Math.round(qty);
+  }
+  if (replaces?.itemId) {
+    payload.replaces = {
+      item: replaces.itemId,
+      ...(replaces.orderName ? { order: replaces.orderName } : {}),
+    };
   }
 
   const packed = JSON.stringify(payload);

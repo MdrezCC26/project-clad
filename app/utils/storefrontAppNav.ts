@@ -18,31 +18,40 @@ export type ShopSettingsNavSlice = {
 
 /** Example for admin placeholder — Canadian Cladding storefront paths (same host as app proxy). */
 export const STOREFRONT_APP_NAV_JSON_PLACEHOLDER = `[
-  { "label": "SIDING", "url": "/pages/siding-calculators" },
-  { "label": "ROOFING", "url": "/pages/roofing-calculators" },
-  { "label": "GLAZING", "url": "/pages/glazing-calculators" },
-  { "label": "PROJECTS", "url": "/apps/project-clad/projects" },
-  { "label": "COLOURS", "url": "/pages/colours" },
-  { "label": "CONTACT", "url": "/pages/contact" }
+  { "label": "Steel Products", "url": "/collections/all" },
+  { "label": "Aluminum Products", "url": "/pages/contact?view=vedrex" },
+  { "label": "Projects", "url": "/apps/project-clad/projects" }
 ]`;
 
+function parseNavLinkArray(
+  v: unknown,
+  allowChildren: boolean,
+): StorefrontAppNavLink[] {
+  if (!Array.isArray(v)) return [];
+  const out: StorefrontAppNavLink[] = [];
+  for (const item of v) {
+    if (!item || typeof item !== "object") continue;
+    const label = String((item as { label?: unknown }).label ?? "").trim();
+    const url = String((item as { url?: unknown }).url ?? "").trim();
+    if (!label || !url) continue;
+    const children = allowChildren
+      ? parseNavLinkArray((item as { links?: unknown }).links, false)
+      : [];
+    out.push(children.length > 0 ? { label, url, links: children } : { label, url });
+  }
+  return out;
+}
+
+/**
+ * Array of `{ label, url }`. A top-level item may carry `links: [{ label, url }, …]`, rendered as
+ * a dropdown in the Glass Steel header (mirrors the theme menu's nested links).
+ */
 export function parseStorefrontNavLinksJson(
   raw: string | null | undefined,
 ): StorefrontAppNavLink[] | null {
   if (!raw?.trim()) return null;
   try {
-    const v = JSON.parse(raw) as unknown;
-    if (!Array.isArray(v) || v.length === 0) return null;
-    const out: StorefrontAppNavLink[] = [];
-    for (const item of v) {
-      if (!item || typeof item !== "object") continue;
-      const label = String(
-        (item as { label?: unknown }).label ?? "",
-      ).trim();
-      const url = String((item as { url?: unknown }).url ?? "").trim();
-      if (!label || !url) continue;
-      out.push({ label, url });
-    }
+    const out = parseNavLinkArray(JSON.parse(raw) as unknown, true);
     return out.length > 0 ? out : null;
   } catch {
     return null;
@@ -50,27 +59,20 @@ export function parseStorefrontNavLinksJson(
 }
 
 /**
- * When no JSON override: full menu like the storefront header, using nav button 1–3 where they fit
- * (Projects / Shop / Cart) and sensible defaults for other links. Edit URLs in Admin → JSON override
- * if paths differ from your theme.
+ * When no JSON override: the Glass Steel theme menu's labels. Product links point at the store's
+ * home page because their real destinations differ per store — the live store sets them through
+ * the menu JSON (Admin → Settings). Projects uses nav button 1's URL when set.
  */
 export function defaultStorefrontAppNavLinks(
   settings: ShopSettingsNavSlice,
 ): StorefrontAppNavLink[] {
-  const projectsLabel = (settings.navButton1Label || "PROJECTS").trim();
   const projectsUrl =
     settings.navButton1Url?.trim() || "/apps/project-clad/projects";
-  const sidingLabel = (settings.navButton2Label || "SIDING").trim();
-  const sidingUrl =
-    settings.navButton2Url?.trim() || "/pages/siding-calculators";
 
   return [
-    { label: sidingLabel.toUpperCase(), url: sidingUrl },
-    { label: "ROOFING", url: "/pages/roofing-calculators" },
-    { label: "GLAZING", url: "/pages/glazing-calculators" },
-    { label: projectsLabel.toUpperCase(), url: projectsUrl },
-    { label: "COLOURS", url: "/pages/colours" },
-    { label: "CONTACT", url: "/pages/contact" },
+    { label: "Steel Products", url: "/" },
+    { label: "Aluminum Products", url: "/" },
+    { label: "Projects", url: projectsUrl },
   ];
 }
 

@@ -10,9 +10,9 @@
     return true;
   }
 
-  /* Every card is rendered server-side; this is how many stay visible at once so a long list
-     does not dump 40+ tiles on screen. Filtering still runs across the whole set. */
-  var PAGE_SIZE = 20;
+  /* Every row is rendered server-side and paged here, 10 per page. Search, filters and sort
+     run across the whole set; paging only picks which slice of the matches is shown. */
+  var PAGE_SIZE = 10; /* keep in sync with PROJECTS_PAGE_SIZE in apps.project-clad.projects.tsx */
 
   var root = document.querySelector('.project-clad-page--projects');
   var controlsRoot = root && root.querySelector('.project-clad-projects-controls-grid');
@@ -20,13 +20,13 @@
   if (controlsRoot && grid) {
     var searchInput = controlsRoot.querySelector('[data-pc-search]');
     var summary = root && root.querySelector('.project-clad-projects-summary');
-    var showMoreWrap = root && root.querySelector('[data-pc-show-more-wrap]');
-    var showMoreBtn = root && root.querySelector('[data-pc-show-more]');
+    var pager = root && root.querySelector('[data-pc-pager]');
+    var listTop = root && root.querySelector('.pc-plist');
     var ui = {
       status: 'all',
       view: 'all',
       sort: 'recent',
-      visibleLimit: PAGE_SIZE,
+      page: 0,
       q:
         searchInput && 'value' in searchInput
           ? String(searchInput.value || '').trim().toLowerCase()
@@ -70,13 +70,14 @@
         if (bo !== ao) return bo - ao;
         return bCreated - aCreated;
       }
-      /* recent: last order submitted, then ownership, then created */
+      /* recent: own projects first, then latest activity (an order added — quotes and drafts
+         included — a timeline event, or a comment), then created */
       var aOwner = a.getAttribute('data-pc-owner') === '1' ? 0 : 1;
       var bOwner = b.getAttribute('data-pc-owner') === '1' ? 0 : 1;
       if (aOwner !== bOwner) return aOwner - bOwner;
-      var aOrdered = Number(a.getAttribute('data-pc-last-ordered-at') || '0');
-      var bOrdered = Number(b.getAttribute('data-pc-last-ordered-at') || '0');
-      if (aOrdered !== bOrdered) return bOrdered - aOrdered;
+      var aActive = Number(a.getAttribute('data-pc-last-activity-at') || '0');
+      var bActive = Number(b.getAttribute('data-pc-last-activity-at') || '0');
+      if (aActive !== bActive) return bActive - aActive;
       return bCreated - aCreated;
     }
     function writeSummary() {
@@ -104,40 +105,98 @@
         else apprEl.classList.remove('project-clad-projects-summary__stat--dim');
       }
     }
-    /* Changing what is being filtered restarts the window — otherwise a search that widens the
-       result set would silently keep showing only the previously revealed count. */
-    function resetVisibleLimit() {
-      ui.visibleLimit = PAGE_SIZE;
+    /* Changing what is being filtered goes back to page 1 — the old page number means nothing
+       against a different set of matches. */
+    function resetPage() {
+      ui.page = 0;
     }
-    function updateShowMore(matchedCount) {
-      if (!(showMoreWrap instanceof HTMLElement)) return;
-      var remaining = matchedCount - ui.visibleLimit;
-      if (remaining > 0) {
-        showMoreWrap.style.display = '';
-        if (showMoreBtn) {
-          showMoreBtn.textContent = 'Show more (' + remaining + ' remaining)';
-        }
-      } else {
-        showMoreWrap.style.display = 'none';
+    /* Page numbers to show: always first and last, the current page and its neighbours, and
+       null where a run is skipped (rendered as an ellipsis). */
+    function pageList(current, total) {
+      var out = [];
+      for (var i = 0; i < total; i++) {
+        if (i === 0 || i === total - 1 || Math.abs(i - current) <= 1) out.push(i);
+        else if (out[out.length - 1] !== null) out.push(null);
       }
+      return out;
+    }
+    function pagerButton(label, page, opts) {
+      var b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'pc-pager__btn' + (opts.cls ? ' ' + opts.cls : '');
+      b.setAttribute('data-pc-page', String(page));
+      b.setAttribute('data-projectclad-no-transition', '');
+      if (opts.label) b.setAttribute('aria-label', opts.label);
+      if (opts.current) b.setAttribute('aria-current', 'page');
+      if (opts.disabled) b.disabled = true;
+      b.textContent = label;
+      return b;
+    }
+    function renderPager(matchedCount) {
+      if (!(pager instanceof HTMLElement)) return;
+      var total = Math.ceil(matchedCount / PAGE_SIZE);
+      pager.innerHTML = '';
+      if (total <= 1) {
+        pager.hidden = true;
+        return;
+      }
+      pager.hidden = false;
+      var from = ui.page * PAGE_SIZE + 1;
+      var to = Math.min(matchedCount, (ui.page + 1) * PAGE_SIZE);
+      var status = document.createElement('p');
+      status.className = 'pc-pager__status';
+      status.textContent = 'Showing ' + from + '\u2013' + to + ' of ' + matchedCount;
+      var list = document.createElement('div');
+      list.className = 'pc-pager__pages';
+      list.appendChild(pagerButton('\u2039', ui.page - 1, {
+        cls: 'pc-pager__btn--step', label: 'Previous page', disabled: ui.page === 0
+      }));
+      pageList(ui.page, total).forEach(function(n) {
+        if (n === null) {
+          var gap = document.createElement('span');
+          gap.className = 'pc-pager__gap';
+          gap.setAttribute('aria-hidden', 'true');
+          gap.textContent = '\u2026';
+          list.appendChild(gap);
+          return;
+        }
+        list.appendChild(pagerButton(String(n + 1), n, {
+          label: 'Page ' + (n + 1), current: n === ui.page
+        }));
+      });
+      list.appendChild(pagerButton('\u203a', ui.page + 1, {
+        cls: 'pc-pager__btn--step', label: 'Next page', disabled: ui.page >= total - 1
+      }));
+      pager.appendChild(status);
+      pager.appendChild(list);
     }
     function apply() {
       var cards = getCards();
       var ordered = cards.slice().sort(comparator);
-      var matchedCount = 0;
+      var matchedCount = ordered.filter(matches).length;
+      /* Stay in range if the set shrank under the current page. */
+      var lastPage = Math.max(0, Math.ceil(matchedCount / PAGE_SIZE) - 1);
+      if (ui.page > lastPage) ui.page = lastPage;
+      var start = ui.page * PAGE_SIZE;
+      var end = start + PAGE_SIZE;
+      var index = 0;
       ordered.forEach(function(card) {
-        var visible = matches(card);
-        if (visible) {
-          matchedCount += 1;
-          if (matchedCount > ui.visibleLimit) visible = false;
+        var visible = false;
+        if (matches(card)) {
+          visible = index >= start && index < end;
+          index += 1;
         }
         card.style.display = visible ? '' : 'none';
         grid.appendChild(card);
       });
-      updateShowMore(matchedCount);
+      renderPager(matchedCount);
       setActive('data-pc-status', ui.status);
       setActive('data-pc-view', ui.view);
       setActive('data-pc-sort', ui.sort);
+      /* Narrow-screen sort button shows the active option's label. */
+      var sortCurrent = controlsRoot.querySelector('[data-pc-sort-current]');
+      var activeSort = controlsRoot.querySelector('[data-pc-sort="' + ui.sort + '"]');
+      if (sortCurrent && activeSort) sortCurrent.textContent = activeSort.textContent || '';
       /* Only offer the reset once something is actually filtered. */
       var resetEl = controlsRoot.querySelector('[data-pc-reset]');
       if (resetEl instanceof HTMLElement) {
@@ -158,7 +217,7 @@
       if (statusBtn) {
         ev.preventDefault();
         ui.status = statusBtn.getAttribute('data-pc-status') || 'all';
-        resetVisibleLimit();
+        resetPage();
         apply();
         return;
       }
@@ -166,7 +225,7 @@
       if (viewBtn) {
         ev.preventDefault();
         ui.view = viewBtn.getAttribute('data-pc-view') || 'all';
-        resetVisibleLimit();
+        resetPage();
         apply();
         return;
       }
@@ -174,7 +233,9 @@
       if (sortBtn) {
         ev.preventDefault();
         ui.sort = sortBtn.getAttribute('data-pc-sort') || 'recent';
-        resetVisibleLimit();
+        var sortMenu = sortBtn.closest('[data-pc-sort-menu]');
+        if (sortMenu) sortMenu.removeAttribute('open');
+        resetPage();
         apply();
         return;
       }
@@ -186,22 +247,51 @@
         ui.sort = 'recent';
         ui.q = '';
         if (searchInput && 'value' in searchInput) searchInput.value = '';
-        resetVisibleLimit();
+        resetPage();
         apply();
       }
     }, true);
+    /* The sort menu is a <details>; close it on an outside click or Escape like a menu. */
+    document.addEventListener('click', function(ev) {
+      var menu = controlsRoot.querySelector('[data-pc-sort-menu][open]');
+      if (menu && ev.target instanceof Node && !menu.contains(ev.target)) menu.removeAttribute('open');
+    });
+    document.addEventListener('keydown', function(ev) {
+      if (ev.key !== 'Escape') return;
+      var menu = controlsRoot.querySelector('[data-pc-sort-menu][open]');
+      if (!menu) return;
+      menu.removeAttribute('open');
+      var summaryEl = menu.querySelector('summary');
+      if (summaryEl) summaryEl.focus();
+    });
     if (searchInput) {
       searchInput.addEventListener('input', function() {
         ui.q = String(searchInput.value || '').trim().toLowerCase();
-        resetVisibleLimit();
+        resetPage();
         apply();
       });
     }
-    if (showMoreBtn) {
-      showMoreBtn.addEventListener('click', function(ev) {
+    if (pager) {
+      pager.addEventListener('click', function(ev) {
+        var target = ev.target;
+        if (!(target instanceof Element)) return;
+        var btn = target.closest('[data-pc-page]');
+        if (!btn || btn.disabled) return;
         ev.preventDefault();
-        ui.visibleLimit += PAGE_SIZE;
+        var next = Number(btn.getAttribute('data-pc-page'));
+        if (!isFinite(next) || next === ui.page) return;
+        ui.page = next;
         apply();
+        /* Bring the top of the list back into view if it scrolled off. */
+        if (listTop && listTop.getBoundingClientRect().top < 0) {
+          var reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+          listTop.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'start' });
+        }
+        /* The pager re-rendered under the pointer; keep keyboard focus in it. */
+        var focusTarget =
+          pager.querySelector('[aria-current="page"]') ||
+          pager.querySelector('.pc-pager__btn:not([disabled])');
+        if (focusTarget) focusTarget.focus({ preventScroll: true });
       });
     }
     apply();

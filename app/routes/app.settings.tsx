@@ -1544,8 +1544,8 @@ export default function Settings() {
       <s-section heading="Storefront menu on app pages (optional)">
         <s-paragraph>
           Paste a JSON array of links to match your theme header exactly. When
-          empty, the app builds a default menu from the three navigation buttons
-          below plus common pages (Custom part, Colours, Contact). Search,
+          empty, the app shows Steel Products and Aluminum Products (both linking
+          to the home page) and Projects (navigation button 1&apos;s URL). Search,
           account,           and cart always use <code>/search</code>, <code>/account</code>, and
           button 3 URL (or <code>/cart</code>).
         </s-paragraph>
@@ -1553,7 +1553,10 @@ export default function Settings() {
           <input type="hidden" name="intent" value="save-storefront-nav-json" />
           <s-stack direction="block" gap="base">
             <label htmlFor="storefrontNavLinksJson" style={{ display: "grid", gap: "0.35rem" }}>
-              <span>Menu JSON (array of objects with label and url)</span>
+              <span>
+                Menu JSON (array of objects with label and url; add{" "}
+                <code>{'"links": [{ "label": …, "url": … }]'}</code> to an item for a dropdown)
+              </span>
               <textarea
                 id="storefrontNavLinksJson"
                 name="storefrontNavLinksJson"

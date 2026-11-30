@@ -121,10 +121,9 @@
   color: #64748b;
 }
 
-/* Flat toolbar + modal buttons (View Projects, Save order, Clear cart, modal footer) */
-.projectclad-cart-actions .projectclad-button,
-.projectclad-modal .projectclad-flat-btn,
-.projectclad-modal .projectclad-button.projectclad-flat-btn {
+/* Flat toolbar buttons (View Projects, Save order, Clear cart). Dialog buttons: see the
+   Glass Steel dialog section below. */
+.projectclad-cart-actions .projectclad-button {
   position: relative;
   display: inline-flex;
   align-items: center;
@@ -162,26 +161,52 @@
   letter-spacing: 0.1em;
 }
 
-.projectclad-cart-actions .projectclad-button:not(.projectclad-button--primary):hover,
-.projectclad-modal .projectclad-flat-btn:not(.projectclad-button--primary):hover {
+.projectclad-cart-actions .projectclad-button:not(.projectclad-button--primary):hover {
   background: #f8fafc;
   border-color: rgba(15, 23, 42, 0.22);
   color: #0e1a26;
   text-shadow: none;
 }
 
-.projectclad-cart-actions .projectclad-button:not(.projectclad-button--primary):active,
-.projectclad-modal .projectclad-flat-btn:not(.projectclad-button--primary):active {
+.projectclad-cart-actions .projectclad-button:not(.projectclad-button--primary):active {
   background: #f1f5f9;
   border-color: rgba(15, 23, 42, 0.2);
   color: #0e1a26;
   text-shadow: none;
 }
 
-.projectclad-cart-actions .projectclad-button:focus-visible,
-.projectclad-modal .projectclad-flat-btn:focus-visible {
+.projectclad-cart-actions .projectclad-button:focus-visible {
   outline: 2px solid rgba(15, 23, 42, 0.28);
   outline-offset: 2px;
+}
+
+/* Cart toolbar: Order now — the main action, dark fill so it reads apart from the white
+   Save / View buttons and the red Clear cart. */
+.projectclad-cart-actions .projectclad-cart-actions__buttons .projectclad-button--primary {
+  background: #0e1a26 !important;
+  color: #fff !important;
+  border: 1px solid rgba(255, 255, 255, 0.35) !important;
+  box-shadow: none !important;
+  text-shadow: none !important;
+  background-image: none !important;
+}
+
+.projectclad-cart-actions .projectclad-cart-actions__buttons .projectclad-button--primary:hover {
+  background: #1d2b3a !important;
+  border-color: rgba(255, 255, 255, 0.55) !important;
+  color: #fff !important;
+}
+
+/* Button icons: off by default (uppercase text buttons). A theme that wants the project-page
+   look — Horizon Glass V6's gs-cart section — turns them on and restyles the toolbar. */
+.projectclad-cart-actions__icon {
+  display: none;
+}
+
+/* Save-only / order-now-only controls in the save modal: [hidden] must beat button display. */
+[data-projectclad-order-now-only][hidden],
+[data-projectclad-save-only][hidden] {
+  display: none !important;
 }
 
 /* Cart toolbar: Clear cart — flat red primary (matches Continue shopping) */
@@ -210,632 +235,680 @@
   transform: none;
 }
 
-/* Red primary only in modals — cart toolbar stays white */
-.projectclad-modal .projectclad-button--primary.projectclad-flat-btn {
-  background: linear-gradient(180deg, #b4231a 0%, #991b1b 100%);
-  color: #fff;
-  border-color: rgba(0, 0, 0, 0.18);
-}
+/* =====================================================================
+ * Save cart to project / duplicate order / checkout fulfillment dialogs — Glass Steel.
+ * Same look as the app's project page dialogs (app/styles/project-clad-glass.css): dark
+ * slate panel, frost text, ice focus, 0.75rem controls, segmented radios, red primary.
+ * Everything is scoped under `.projectclad-modal`, so the host theme cannot bleed in and
+ * nothing here leaks out. project-clad-save-modal.js toggles `.projectclad-modal--open`
+ * after removing [hidden], and animates the save-mode pickers' panel height.
+ * ===================================================================== */
 
-.projectclad-modal .projectclad-button--primary.projectclad-flat-btn:hover {
-  background: linear-gradient(180deg, #9f2018 0%, #7f1a15 100%);
-  color: #fff;
-  border-color: rgba(0, 0, 0, 0.22);
-}
-
-.projectclad-modal .projectclad-button--primary.projectclad-flat-btn:active {
-  background: linear-gradient(180deg, #8f1c15 0%, #6b1510 100%);
-  color: #fff;
-  filter: none;
-  transform: none;
+.projectclad-modal {
+  --pcg-surface: #1b222c;
+  --pcg-surface-2: #252e3a;
+  --pcg-panel: rgb(27 34 44 / 0.55);
+  --pcg-sheen: linear-gradient(to bottom right, rgb(237 241 245 / 0.12), rgb(237 241 245 / 0.03));
+  --pcg-text: #edf1f5;
+  --pcg-text-2: #a7b2bf;
+  --pcg-text-3: #8d99a8;
+  --pcg-edge: rgb(237 241 245 / 0.15);
+  --pcg-edge-soft: rgb(237 241 245 / 0.12);
+  --pcg-field: rgb(0 0 0 / 0.22);
+  --pcg-field-edge: rgb(237 241 245 / 0.14);
+  --pcg-accent: #e5484d;
+  --pcg-brand: #c62828;
+  --pcg-ease: cubic-bezier(0.16, 1, 0.3, 1);
+  --pcg-font-body: "Radio Canada Big", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --pcg-font-heading: "Archivo", system-ui, -apple-system, "Segoe UI", sans-serif;
+  color-scheme: dark;
 }
 
 .projectclad-modal[hidden] {
   display: none;
 }
 
-.projectclad-modal--duplicate {
-  z-index: 10000001;
-}
-
 /* Above cc-header (200), mobile nav (250), and Shopify cart drawer / sticky checkout. */
+.projectclad-modal--duplicate,
 .projectclad-modal--checkout-fulfillment {
   z-index: 10000001;
 }
 
-/*
- * Modal shell: fade dim + panel slide/scale (matches app add-member popover + edit-project modal).
- * JS toggles .projectclad-modal--open after removing [hidden].
- */
+/* ---- shell: dim + blur fades in, panel rises */
+
 .projectclad-modal {
   position: fixed;
   inset: 0;
+  z-index: 10000001;
   display: flex;
   align-items: center;
   align-items: safe center;
   justify-content: center;
+  box-sizing: border-box;
   padding: max(1.5rem, env(safe-area-inset-top, 0px)) 1.5rem 1.5rem;
   overflow-y: auto;
-  z-index: 10000001;
-  box-sizing: border-box;
-  background: rgba(0, 0, 0, 0);
+  background: rgb(8 11 16 / 0);
   opacity: 0;
   visibility: hidden;
   pointer-events: none;
   transition:
     opacity 0.24s ease,
     visibility 0s linear 0.24s,
-    background-color 0.28s cubic-bezier(0.23, 1, 0.32, 1);
+    background-color 0.28s var(--pcg-ease);
 }
 
 .projectclad-modal.projectclad-modal--open {
+  background: rgb(8 11 16 / 0.45);
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
   opacity: 1;
   visibility: visible;
   pointer-events: auto;
-  background: rgba(0, 0, 0, 0.35);
   transition:
     opacity 0.24s ease,
     visibility 0s,
-    background-color 0.28s cubic-bezier(0.23, 1, 0.32, 1);
+    background-color 0.28s var(--pcg-ease);
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .projectclad-modal {
-    transition-duration: 0.01ms !important;
-  }
-
-  .projectclad-modal:not(.projectclad-modal--open) .projectclad-modal__content,
-  .projectclad-modal.projectclad-modal--open .projectclad-modal__content {
-    opacity: 1;
-    transform: none;
-  }
-}
-
-/* Flat modal panel — matches app edit / reject modals */
 .projectclad-modal__content {
   position: relative;
-  overflow-x: hidden;
   z-index: 0;
-  width: 100%;
-  max-width: 520px;
-  border: 0.5px solid rgba(0, 0, 0, 0.12);
-  border-radius: var(--pc-card-radius);
-  padding: 1.5rem;
-  transition:
-    opacity 0.22s ease,
-    transform 0.24s cubic-bezier(0.23, 1, 0.32, 1);
-  background: #fff;
-  box-shadow: 0 20px 48px rgba(0, 0, 0, 0.12);
   display: grid;
-  gap: 0.75rem;
+  gap: 0.875rem;
   box-sizing: border-box;
-  font-family: "Inter", system-ui, sans-serif;
-  font-weight: 500;
-  color: #1a1f2c;
+  width: 100%;
+  max-width: 34rem;
+  padding: 1.5rem;
+  overflow-x: hidden;
+  border: 1px solid var(--pcg-edge);
+  border-radius: 1.25rem;
+  background-color: var(--pcg-panel);
+  background-image: var(--pcg-sheen);
+  -webkit-backdrop-filter: blur(24px) saturate(150%);
+  backdrop-filter: blur(24px) saturate(150%);
+  box-shadow:
+    0 24px 48px -12px rgb(0 0 0 / 0.5),
+    inset 0 1px 0 rgb(237 241 245 / 0.08);
+  color: var(--pcg-text);
+  font-family: var(--pcg-font-body);
+  font-size: 0.9375rem;
+  font-weight: 400;
+  line-height: 1.5;
+  text-align: left;
+  -webkit-font-smoothing: antialiased;
   -webkit-overflow-scrolling: touch;
   overscroll-behavior: contain;
   touch-action: pan-y;
+  transition:
+    opacity 0.22s ease,
+    transform 0.24s var(--pcg-ease);
 }
 
 .projectclad-modal:not(.projectclad-modal--open) .projectclad-modal__content {
   opacity: 0;
-  transform: translateY(-10px) scale(0.98);
+  transform: translateY(8px) scale(0.98);
 }
 
 .projectclad-modal.projectclad-modal--open .projectclad-modal__content {
   opacity: 1;
-  transform: translateY(0) scale(1);
+  transform: none;
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .projectclad-modal,
   .projectclad-modal__content {
-    transition-duration: 0.01ms !important;
+    transition-duration: 0.01ms;
+  }
+  .projectclad-modal:not(.projectclad-modal--open) .projectclad-modal__content {
+    transform: none;
   }
 }
 
+/* Tall forms scroll inside the panel with no visible scrollbar. */
 .projectclad-reject-modal {
-  max-height: 85vh;
+  max-height: min(85vh, calc(100dvh - 2rem));
   overflow-y: auto;
   scrollbar-width: none;
   -ms-overflow-style: none;
 }
 
-.projectclad-delivery-panel-label {
-  margin: 0 0 0.5rem;
-  font-family: "Inter", system-ui, sans-serif;
-  font-size: 10px;
-  font-weight: 600;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: #64748b;
-}
-
-/* Card-style delivery radios — matches app proxy edit project / edit order modals */
-.projectclad-modal .project-clad-delivery-mode-radios {
-  display: flex;
-  flex-direction: column;
-  gap: 0.45rem;
-  margin: 0 0 0.75rem;
-  padding: 0;
-  border: 0;
-}
-
-.projectclad-modal .project-clad-delivery-mode__option {
-  position: relative;
-  display: flex;
-  align-items: center;
-  gap: 0.65rem;
-  margin: 0;
-  padding: 0.7rem 0.85rem;
-  border: 1px solid rgba(0, 0, 0, 0.12);
-  border-radius: 8px;
-  background: rgba(255, 255, 255, 0.45);
-  font-size: 0.9rem;
-  line-height: 1.3;
-  cursor: pointer;
-  text-transform: none;
-  transition:
-    border-color 0.15s ease,
-    background 0.15s ease,
-    box-shadow 0.15s ease;
-}
-
-.projectclad-modal .project-clad-delivery-mode__option::before {
-  content: "";
-  flex-shrink: 0;
-  width: 1.125rem;
-  height: 1.125rem;
-  box-sizing: border-box;
-  border: 2px solid rgba(0, 0, 0, 0.22);
-  border-radius: 50%;
-  background: #fff;
-  transition:
-    border-color 0.15s ease,
-    background 0.15s ease;
-}
-
-.projectclad-modal .project-clad-delivery-mode__option:has(input:checked) {
-  border-color: rgba(196, 0, 0, 0.45);
-  background: rgba(196, 0, 0, 0.06);
-  box-shadow: 0 0 0 1px rgba(196, 0, 0, 0.12);
-}
-
-.projectclad-modal .project-clad-delivery-mode__option:has(input:checked)::before {
-  border-color: var(--pc-caesura-hover-red-text, #c40000);
-  background: radial-gradient(
-    circle,
-    var(--pc-caesura-hover-red-text, #c40000) 42%,
-    #fff 44%
-  );
-}
-
-.projectclad-modal .project-clad-delivery-mode__option:has(input:focus-visible)::before {
-  outline: 2px solid rgba(37, 99, 235, 0.45);
-  outline-offset: 2px;
-}
-
-.projectclad-modal .project-clad-delivery-mode__option input[type="radio"] {
-  position: absolute !important;
-  width: 1px !important;
-  height: 1px !important;
-  min-width: 0 !important;
-  margin: -1px !important;
-  padding: 0 !important;
-  overflow: hidden !important;
-  clip: rect(0, 0, 0, 0) !important;
-  white-space: nowrap !important;
-  border: 0 !important;
-  opacity: 0 !important;
-}
-
-.projectclad-modal .project-clad-delivery-mode__label {
-  flex: 1;
-  min-width: 0;
-  font-family: "Inter", system-ui, sans-serif;
-  font-size: 14px;
-  font-weight: 500;
-  letter-spacing: normal;
-  text-transform: none;
-  color: #1a1f2c;
-}
-
-.projectclad-save-delivery-address {
-  display: grid;
-  gap: 0.45rem;
-  margin-bottom: 0.5rem;
-}
-
-.projectclad-save-delivery-address[hidden],
-[data-projectclad-save-project-delivery-address][hidden],
-[data-projectclad-save-order-delivery-address][hidden] {
-  display: none !important;
-}
-
-.projectclad-sr-only {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  padding: 0;
-  margin: -1px;
-  overflow: hidden;
-  clip: rect(0, 0, 0, 0);
-  white-space: nowrap;
-  border: 0;
-}
-
 .projectclad-reject-modal::-webkit-scrollbar {
+  display: none;
   width: 0;
   height: 0;
 }
 
+/* ---- header */
+
 .projectclad-modal__content h2 {
-  margin: 0.35rem 0 0 0;
-  padding: 0.15rem 0;
-  position: relative;
-  z-index: 1;
-  isolation: isolate;
-  font-family: "Inter", system-ui, sans-serif;
-  font-weight: 600;
-  font-size: var(--pc-modal-title-size);
-  line-height: 1.3;
+  margin: 0;
+  padding: 0 2.5rem 0 0;
+  color: var(--pcg-text);
+  font-family: var(--pcg-font-heading);
+  font-size: 1.5rem;
+  font-style: normal;
+  font-weight: 700;
   letter-spacing: -0.01em;
-  color: #141922;
+  line-height: 1.2;
+  text-decoration: none;
   text-shadow: none;
   text-transform: none;
-  text-decoration: none;
-  -webkit-font-smoothing: antialiased;
 }
 
 .projectclad-modal__content [data-projectclad-section-underline] {
   text-decoration: none;
 }
 
-.projectclad-modal__lede {
+.projectclad-modal__lede,
+.projectclad-modal__content .projectclad-cart-notice {
   margin: 0;
-  font-family: "Inter", system-ui, sans-serif;
-  color: #64748b;
+  color: var(--pcg-text-2);
+  font-family: var(--pcg-font-body);
   font-size: 0.875rem;
-  line-height: 1.45;
-  font-weight: 500;
+  font-weight: 400;
+  line-height: 1.5;
 }
 
 .projectclad-modal__close {
   position: absolute;
-  top: 0.75rem;
-  right: 0.75rem;
   z-index: 2;
-  border: none;
-  background: transparent;
-  font-family: "Inter", system-ui, sans-serif;
-  color: #64748b;
+  top: 0.875rem;
+  right: 0.875rem;
+  display: grid;
+  place-items: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  padding: 0;
+  border: 0;
+  border-radius: 0.75rem;
+  background: none;
+  color: var(--pcg-text-2);
+  font-family: var(--pcg-font-body);
   font-size: 1.5rem;
   line-height: 1;
   cursor: pointer;
-  padding: 0;
-  transition: color 0.15s ease;
+  transition:
+    background-color 0.15s ease,
+    color 0.15s ease;
 }
 
 .projectclad-modal__close:hover {
-  color: #0e1a26;
-  text-shadow: none;
+  background: rgb(237 241 245 / 0.08);
+  color: var(--pcg-text);
 }
+
+.projectclad-modal__close:focus-visible {
+  outline: 2px solid var(--pcg-accent);
+  outline-offset: 2px;
+}
+
+/* ---- layout */
 
 .projectclad-section {
   display: grid;
-  gap: 0.65rem;
+  gap: 0.75rem;
 }
 
-/* Only show fields for the selected save mode; hide others completely (no greyed-out state) */
+/* Only the fields for the selected save mode show. */
 .projectclad-section[data-projectclad-section][hidden] {
-  display: none !important;
+  display: none;
 }
 
 .projectclad-field-row {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr));
   gap: 0.75rem;
 }
 
-.projectclad-field {
+.projectclad-field,
+.projectclad-picker-wrap {
   display: grid;
-  gap: 0.45rem;
+  gap: 0.375rem;
+  min-width: 0;
 }
 
-/* Field / section titles */
-.projectclad-modal__content label:not(.projectclad-fieldset__choice):not(.project-clad-delivery-mode__option) {
-  font-family: "Inter", system-ui, sans-serif;
-  font-size: var(--pc-modal-save-label-size);
-  line-height: 1.3;
-  color: #64748b;
-  font-weight: 600;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-}
-
-/* Form column + full-width fields (edit project modal) */
 .projectclad-modal__content .projectclad-inline-form {
   display: flex;
   flex-direction: column;
   align-items: stretch;
-  gap: 0.75rem;
+  gap: 0.875rem;
 }
 
 .projectclad-modal__content .projectclad-pricing-form .projectclad-pricing-password-input {
-  min-width: 0;
-  width: 100%;
   box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
 }
 
-.projectclad-pricing-form > .projectclad-modal-buttons {
-  margin-top: 1.25rem;
+/* ---- labels */
+
+.projectclad-modal__content label:not(.projectclad-fieldset__choice):not(.project-clad-delivery-mode__option),
+.projectclad-delivery-panel-label,
+.projectclad-fieldset--radios legend {
+  margin: 0;
+  color: var(--pcg-text-2);
+  font-family: var(--pcg-font-body);
+  font-size: 0.8125rem;
+  font-weight: 500;
+  letter-spacing: 0;
+  line-height: 1.35;
+  text-shadow: none;
+  text-transform: none;
 }
 
-/* Flat inputs / selects */
+/* Section headings above the delivery controls. */
+.projectclad-delivery-panel-label {
+  margin: 0.5rem 0 -0.375rem;
+  font-size: 0.75rem;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+}
+
+/* ---- fields */
+
 .projectclad-modal__content
   input:not([type="submit"]):not([type="button"]):not([type="reset"]):not([type="checkbox"]):not([type="radio"]):not(
     [type="hidden"]
   ),
 .projectclad-modal__content select,
 .projectclad-modal__content textarea {
-  min-height: 38px;
-  border: 1px solid rgba(15, 23, 42, 0.12);
-  background-color: #fff;
-  color: #1a1f2c;
-  box-shadow: none;
-  transition:
-    border-color 0.15s ease,
-    box-shadow 0.15s ease;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 2.75rem;
+  margin: 0;
+  padding: 0 0.75rem;
+  border: 1px solid var(--pcg-field-edge);
+  border-radius: 0.625rem;
   outline: none;
-  padding: 0.45rem 0.65rem;
-  font-family: "Inter", system-ui, sans-serif;
-  font-size: max(16px, 0.875rem);
-  font-weight: 500;
-  border-radius: var(--pc-btn-radius);
+  background-color: var(--pcg-field);
+  box-shadow: none;
+  color: var(--pcg-text);
+  font-family: var(--pcg-font-body);
+  /* 16px keeps iOS from zooming into the field. */
+  font-size: max(16px, 0.9375rem);
+  font-weight: 400;
+  text-transform: none;
+  transition: border-color 0.15s ease;
+}
+
+.projectclad-modal__content textarea {
+  min-height: 5.5rem;
+  padding-block: 0.625rem;
+  line-height: 1.5;
+  resize: vertical;
+}
+
+.projectclad-modal__content select {
+  padding-right: 2.25rem;
+  appearance: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%23a7b2bf' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");
+  background-position: right 0.75rem center;
+  background-repeat: no-repeat;
+  cursor: pointer;
 }
 
 .projectclad-modal__content input:focus-visible,
 .projectclad-modal__content select:focus-visible,
 .projectclad-modal__content textarea:focus-visible {
-  border-color: rgba(180, 35, 35, 0.45);
-  box-shadow: 0 0 0 2px rgba(180, 35, 35, 0.12);
+  border-color: var(--pcg-accent);
+  box-shadow: none;
 }
 
 .projectclad-modal__content input::placeholder,
 .projectclad-modal__content textarea::placeholder {
-  color: var(--pc-modal-placeholder);
+  color: var(--pcg-text-3);
   opacity: 1;
 }
 
 .projectclad-modal__content select option {
-  color: var(--pc-modal-field-text);
-  background-color: #fff;
+  background-color: var(--pcg-surface-2);
+  color: var(--pcg-text);
 }
 
-.projectclad-modal__content input:not([type="submit"]):not([type="button"]):not([type="reset"]):not([type="checkbox"]):not(
-    [type="radio"]
-  ):not([type="hidden"]),
-.projectclad-modal__content select,
-.projectclad-modal__content textarea {
-  text-transform: none;
-}
+/* ---- radio groups */
 
-/* Radio groups (quantity / fulfillment) */
+/* Plain radio lists (quantity mode / checkout fulfillment). */
 .projectclad-fieldset {
-  margin: 0.25rem 0 0;
-  padding: 0.85rem 1rem;
-  border: 1px solid rgba(15, 23, 42, 0.1);
-  border-radius: var(--pc-btn-radius);
-  background: #f8fafc;
-  box-shadow: none;
   min-inline-size: 0;
+  margin: 0.25rem 0 0;
+  padding: 0.875rem 1rem;
+  border: 0;
+  border-radius: 1rem;
+  background: rgb(0 0 0 / 0.18);
+  box-shadow: none;
 }
 
 .projectclad-fieldset--radios {
   display: flex;
   flex-direction: column;
-  gap: 0.55rem;
-  padding: 1rem 1.05rem 1.05rem;
-  margin-top: 0.5rem;
+  gap: 0.5rem;
 }
 
-/* Keep legend in normal flow so it does not overlap the tray lip (fieldset/legend quirk) */
 .projectclad-fieldset--radios legend {
   float: none;
   display: block;
   width: 100%;
   max-width: 100%;
+  margin-bottom: 0.25rem;
   padding: 0;
-  margin: 0 0 0.15rem 0;
-  font-family: "Inter", system-ui, sans-serif;
-  font-size: var(--pc-modal-save-label-size);
-  font-weight: 600;
-  letter-spacing: 0.08em;
-  line-height: 1.3;
-  text-transform: uppercase;
-  color: #64748b;
 }
 
 .projectclad-fieldset__choice {
   display: flex;
   align-items: center;
-  gap: 0.5rem;
-  font-family: "Inter", system-ui, sans-serif;
-  font-size: max(16px, 0.875rem);
-  font-weight: 500;
+  gap: 0.625rem;
+  min-height: 2.75rem;
+  color: var(--pcg-text);
+  font-family: var(--pcg-font-body);
+  font-size: max(16px, 0.9375rem);
+  font-weight: 400;
   line-height: 1.35;
-  color: #1a1f2c;
-  cursor: pointer;
   text-transform: none;
+  cursor: pointer;
 }
 
 .projectclad-fieldset__choice input[type="radio"] {
-  width: 1.1rem;
-  height: 1.1rem;
-  accent-color: var(--pc-caesura-dark);
   flex-shrink: 0;
+  width: 1.125rem;
+  height: 1.125rem;
+  margin: 0;
+  accent-color: var(--pcg-accent);
 }
 
-/* Modal actions: match `.project-clad-modal .project-clad-actions` */
+/* Pickup / delivery choices: a segmented control, as on the project page. */
+.projectclad-modal .project-clad-delivery-mode-radios {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  min-inline-size: 0;
+  margin: 0 0 0.25rem;
+  padding: 0.25rem;
+  border: 0;
+  border-radius: 0.75rem;
+  background: rgb(0 0 0 / 0.25);
+}
+
+.projectclad-modal .project-clad-delivery-mode__option {
+  position: relative;
+  display: flex;
+  flex: 1 1 0;
+  min-width: max-content;
+  align-items: center;
+  justify-content: center;
+  min-height: 2.75rem;
+  margin: 0;
+  padding: 0 0.875rem;
+  border: 0;
+  border-radius: 0.5625rem;
+  background: none;
+  box-shadow: none;
+  color: #c7d0db;
+  font-family: var(--pcg-font-body);
+  font-size: 0.9375rem;
+  font-weight: 400;
+  text-align: center;
+  text-transform: none;
+  cursor: pointer;
+  transition:
+    background-color 0.15s ease,
+    color 0.15s ease;
+}
+
+.projectclad-modal .project-clad-delivery-mode__option:hover {
+  color: var(--pcg-text);
+}
+
+.projectclad-modal .project-clad-delivery-mode__option:has(input:checked) {
+  background: rgb(237 241 245 / 0.14);
+  color: #fff;
+  font-weight: 600;
+}
+
+.projectclad-modal .project-clad-delivery-mode__option:has(input:focus-visible) {
+  outline: 2px solid var(--pcg-accent);
+  outline-offset: -2px;
+}
+
+.projectclad-modal .project-clad-delivery-mode__option input[type="radio"] {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  opacity: 0;
+  pointer-events: none;
+}
+
+.projectclad-modal .project-clad-delivery-mode__label {
+  color: inherit;
+  font: inherit;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.projectclad-save-delivery-address {
+  display: grid;
+  gap: 0.625rem;
+  margin-bottom: 0.25rem;
+}
+
+.projectclad-save-delivery-address[hidden],
+[data-projectclad-save-project-delivery-address][hidden],
+[data-projectclad-save-order-delivery-address][hidden] {
+  display: none;
+}
+
+.projectclad-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* ---- footer + messages */
+
 .projectclad-modal-buttons,
 .projectclad-modal__content .projectclad-actions,
 .projectclad-duplicate-buttons {
-  margin-top: 0.5rem;
-  margin-bottom: 0;
   display: flex;
   flex-wrap: wrap;
-  justify-content: flex-start;
   align-items: center;
-  gap: 0.75rem;
+  justify-content: flex-end;
+  gap: 0.625rem;
+  margin: 0.5rem 0 0;
+}
+
+.projectclad-pricing-form > .projectclad-modal-buttons {
+  margin-top: 0.75rem;
 }
 
 .projectclad-duplicate-message {
   margin: 0;
-  font-family: "Inter", system-ui, sans-serif;
-  color: #1a1f2c;
-  font-size: 0.875rem;
-  line-height: 1.45;
-  font-weight: 500;
+  color: var(--pcg-text);
+  font-family: var(--pcg-font-body);
+  font-size: 0.9375rem;
+  line-height: 1.5;
 }
 
-.projectclad-modal__content .projectclad-cart-notice {
-  font-family: "Inter", system-ui, sans-serif;
-  color: #64748b;
-  font-size: 0.875rem;
-  line-height: 1.45;
-  font-weight: 500;
+/* Buttons: outline by default, brand red for the primary action. The store theme paints
+   submit buttons white with !important (higher specificity alone did not beat it), so the
+   colour properties below carry !important too — the only !important in this dialog section,
+   same reason the cart toolbar's Clear cart has it. */
+.projectclad-modal .projectclad-modal__content .projectclad-button.projectclad-flat-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  min-width: 8rem;
+  min-height: 2.75rem;
+  height: auto;
+  padding: 0 1.25rem;
+  border: 1px solid rgb(237 241 245 / 0.22);
+  border-radius: 0.75rem;
+  /* !important: the store theme forces its own (white) button colours; see the note above. */
+  border-color: rgb(237 241 245 / 0.22) !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  color: var(--pcg-text) !important;
+  filter: none;
+  font-family: var(--pcg-font-body);
+  font-size: 0.9375rem;
+  font-weight: 600;
+  text-shadow: none !important;
+  appearance: none;
+  letter-spacing: 0;
+  line-height: 1.1;
+  text-decoration: none;
+  text-shadow: none;
+  text-transform: none;
+  transform: none;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition:
+    background-color 0.15s ease,
+    border-color 0.15s ease,
+    color 0.15s ease,
+    transform 0.15s var(--pcg-ease);
 }
 
-.projectclad-modal-buttons,
-.projectclad-modal__content .projectclad-actions {
-  justify-content: flex-end;
+.projectclad-modal .projectclad-modal__content .projectclad-button.projectclad-flat-btn:not(.projectclad-button--primary):hover {
+  border-color: rgb(237 241 245 / 0.4) !important;
+  background: rgb(237 241 245 / 0.08) !important;
+  color: var(--pcg-text) !important;
 }
 
-.projectclad-modal[data-projectclad-save-cart-modal] .projectclad-modal-buttons .projectclad-flat-btn {
-  min-height: var(--pc-cart-toolbar-btn-min-height);
-  padding: var(--pc-cart-toolbar-btn-padding-y) var(--pc-cart-toolbar-btn-padding-x);
-  font-size: var(--pc-cart-toolbar-btn-font);
-  background: #fff;
-  color: #0e1a26;
-  border: 1px solid rgba(15, 23, 42, 0.16);
+/* A theme layer painted as a pseudo-element would show through the transparent outline button. */
+.projectclad-modal .projectclad-modal__content .projectclad-flat-btn::before,
+.projectclad-modal .projectclad-modal__content .projectclad-flat-btn::after {
+  content: none !important;
+  display: none !important;
 }
 
-/* ── Add-member style animated <details> selects (save cart modal) ── */
-.projectclad-picker-wrap {
-  display: grid;
-  gap: 0.45rem;
-  min-width: 0;
+.projectclad-modal .projectclad-modal__content .projectclad-button--primary.projectclad-flat-btn {
+  border-color: transparent !important;
+  background: var(--pcg-brand) !important;
+  color: #fff !important;
 }
+
+.projectclad-modal .projectclad-modal__content .projectclad-button--primary.projectclad-flat-btn:hover {
+  background: color-mix(in oklab, var(--pcg-brand) 88%, black) !important;
+  color: #fff !important;
+}
+
+.projectclad-modal .projectclad-modal__content .projectclad-flat-btn:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+.projectclad-modal .projectclad-modal__content .projectclad-flat-btn:disabled,
+.projectclad-modal .projectclad-modal__content .projectclad-flat-btn[aria-disabled="true"] {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.projectclad-modal .projectclad-modal__content .projectclad-flat-btn:focus-visible {
+  outline: 2px solid var(--pcg-accent);
+  outline-offset: 2px;
+}
+
+/* ---- project / order pickers (<details> dropdowns; the script animates the panel height) */
 
 .projectclad-modal__content .project-clad-member-role-select {
-  --pc-role-select-pill-r: calc(var(--pc-add-member-control-h, 2.75rem) / 2);
   position: relative;
   z-index: 0;
-  width: 100%;
-  max-width: 100%;
-  min-width: 0;
-  box-sizing: border-box;
   display: flex;
   flex-direction: column;
   align-items: stretch;
-  gap: 0;
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  border: 1px solid var(--pcg-field-edge);
+  border-radius: 0.625rem;
+  background: var(--pcg-field);
+  transition: border-color 0.15s ease;
 }
 
-.projectclad-modal__content .project-clad-member-role-select:not([open]) {
-  overflow: hidden;
-  border-radius: var(--pc-btn-radius);
+.projectclad-modal__content .project-clad-member-role-select:not([open]):hover {
+  border-color: rgb(237 241 245 / 0.28);
 }
 
 .projectclad-modal__content .project-clad-member-role-select[open] {
   z-index: 80;
-  overflow: hidden;
-  border-radius: var(--pc-btn-radius);
-  border: 1px solid rgba(15, 23, 42, 0.12);
-  background: #fff;
-  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.1);
-}
-
-.projectclad-modal__content .project-clad-member-role-select[open]:hover {
-  border-color: rgba(15, 23, 42, 0.18);
+  border-color: var(--pcg-accent);
+  background: var(--pcg-surface-2);
+  box-shadow: 0 12px 24px -8px rgb(0 0 0 / 0.45);
 }
 
 .projectclad-modal__content .project-clad-member-role-select__trigger {
-  list-style: none;
   display: flex;
   align-items: center;
   gap: 0.5rem;
-  min-height: 38px;
-  padding: 0 0.65rem;
   box-sizing: border-box;
-  border-radius: var(--pc-btn-radius);
-  border: 1px solid rgba(15, 23, 42, 0.12);
-  background: #fff;
-  color: #1a1f2c;
-  cursor: pointer;
-  font-family: "Inter", system-ui, sans-serif;
-  font-size: max(16px, 0.875rem);
-  font-weight: 500 !important;
-  user-select: none;
-  box-shadow: none;
-  text-shadow: none;
-  transition:
-    border-color 0.15s ease,
-    box-shadow 0.15s ease;
+  min-height: 2.75rem;
+  padding: 0 0.75rem;
+  border: 0;
   outline: none;
-}
-
-.projectclad-modal__content .project-clad-member-role-select__trigger:focus-visible {
-  border-color: rgba(180, 35, 35, 0.45);
-  box-shadow: 0 0 0 2px rgba(180, 35, 35, 0.12);
-}
-
-.projectclad-modal__content
-  .project-clad-member-role-select:not([open]):hover
-  > .project-clad-member-role-select__trigger {
-  border-color: rgba(15, 23, 42, 0.2);
+  background: none;
+  color: var(--pcg-text);
+  font-family: var(--pcg-font-body);
+  font-size: max(16px, 0.9375rem);
+  font-weight: 400;
+  list-style: none;
+  text-shadow: none;
+  cursor: pointer;
+  user-select: none;
 }
 
 .projectclad-modal__content .project-clad-member-role-select__trigger::-webkit-details-marker {
   display: none;
 }
 
+.projectclad-modal__content .project-clad-member-role-select__trigger:focus-visible {
+  outline: 2px solid var(--pcg-accent);
+  outline-offset: -2px;
+}
+
 .projectclad-modal__content .project-clad-member-role-select__value {
   flex: 1 1 auto;
   min-width: 0;
-  text-align: left;
-  text-transform: none;
-  letter-spacing: normal;
+  overflow: hidden;
+  letter-spacing: 0;
   line-height: 1.35;
+  text-align: left;
+  text-overflow: ellipsis;
+  text-transform: none;
+  white-space: nowrap;
 }
 
 .projectclad-modal__content .project-clad-member-role-select__chevron {
   flex-shrink: 0;
+  color: var(--pcg-text-2);
   font-size: 0.7rem;
   line-height: 1;
-  color: inherit;
-  opacity: 0.72;
   transition: transform 0.15s ease;
-}
-
-.projectclad-modal__content .project-clad-member-role-select[open] > .project-clad-member-role-select__trigger {
-  position: relative;
-  z-index: 2;
-  border-radius: var(--pc-role-select-pill-r) var(--pc-role-select-pill-r) 0 0;
-  border: none;
-  background: transparent;
-  box-shadow: none;
-  margin-bottom: -1px;
 }
 
 .projectclad-modal__content .project-clad-member-role-select[open] .project-clad-member-role-select__chevron {
   transform: rotate(180deg);
 }
 
+.projectclad-modal__content .project-clad-member-role-select[open] > .project-clad-member-role-select__trigger {
+  border-bottom: 1px solid var(--pcg-edge-soft);
+}
+
 .projectclad-modal__content .project-clad-member-role-select__panel {
   overflow: hidden;
-  border-radius: 0 0 var(--pc-role-select-pill-r) var(--pc-role-select-pill-r);
-  background: transparent;
+  background: none;
   box-shadow: none;
-  transition: height 0.24s cubic-bezier(0.23, 1, 0.32, 1);
+  transition: height 0.24s var(--pcg-ease);
 }
 
 .projectclad-modal__content .project-clad-member-role-select:not([open]) .project-clad-member-role-select__panel {
@@ -845,30 +918,30 @@
 .projectclad-modal__content .project-clad-member-role-select__list {
   position: relative;
   z-index: 1;
-  width: 100%;
-  margin: 0;
-  padding: 0;
-  border: 0;
-  border-radius: 0;
-  background: transparent;
   box-sizing: border-box;
-  overflow: hidden;
+  width: 100%;
+  max-height: 16rem;
+  margin: 0;
+  padding: 0.25rem;
+  overflow-y: auto;
+  border: 0;
+  background: none;
   box-shadow: none;
 }
 
 .projectclad-modal__content .project-clad-member-role-select::details-content {
   display: block;
+  box-sizing: border-box;
   width: 100%;
   max-width: 100%;
   overflow: hidden;
-  box-sizing: border-box;
 }
 
 .projectclad-modal__content .project-clad-member-role-select:not([open])::details-content {
   height: 0;
   min-height: 0;
-  padding: 0;
   margin: 0;
+  padding: 0;
   border: none;
 }
 
@@ -882,31 +955,12 @@
   display: block;
   margin: 0;
   padding: 0;
+  border-radius: 0.5rem;
+  background: none;
+  color: var(--pcg-text);
+  font-size: max(16px, 0.9375rem);
+  font-weight: 400;
   cursor: pointer;
-  font-size: max(15px, clamp(0.85rem, 2.8vw, 1.02rem));
-  font-weight: 600 !important;
-  color: var(--pc-caesura-dark);
-  background: transparent;
-  transition:
-    background 0.2s ease,
-    color 0.22s cubic-bezier(0.23, 1, 0.32, 1),
-    filter 0.2s ease;
-}
-
-.projectclad-modal__content
-  .project-clad-member-role-select__option:not(:has(input:checked)):hover
-  .project-clad-member-role-select__option-text {
-  color: #0e1a26 !important;
-  text-shadow: none !important;
-  background: #f8fafc;
-}
-
-.projectclad-modal__content
-  .project-clad-member-role-select__option:has(input:checked)
-  .project-clad-member-role-select__option-text {
-  color: #b4231a !important;
-  text-shadow: none;
-  font-weight: 600;
 }
 
 .projectclad-modal__content .project-clad-member-role-select__input {
@@ -923,15 +977,58 @@
 
 .projectclad-modal__content .project-clad-member-role-select__option-text {
   display: block;
-  padding: 0.5rem 0.65rem;
-  pointer-events: auto;
-  text-transform: none;
-  letter-spacing: normal;
+  padding: 0.625rem 0.75rem;
+  border-radius: 0.5rem;
+  color: inherit;
+  font-family: var(--pcg-font-body);
+  letter-spacing: 0;
   line-height: 1.35;
-  font-family: "Inter", system-ui, sans-serif;
+  text-transform: none;
   transition:
-    color 0.15s ease,
-    background 0.15s ease;
+    background-color 0.15s ease,
+    color 0.15s ease;
+}
+
+.projectclad-modal__content
+  .project-clad-member-role-select__option:not(:has(input:checked)):hover
+  .project-clad-member-role-select__option-text {
+  background: rgb(237 241 245 / 0.08);
+  color: var(--pcg-text);
+}
+
+.projectclad-modal__content
+  .project-clad-member-role-select__option:has(input:checked)
+  .project-clad-member-role-select__option-text {
+  color: var(--pcg-accent);
+  font-weight: 600;
+}
+
+.projectclad-modal__content
+  .project-clad-member-role-select__option:has(input:focus-visible)
+  .project-clad-member-role-select__option-text {
+  outline: 2px solid var(--pcg-accent);
+  outline-offset: -2px;
+}
+
+/* ---- phones: sheet from the bottom, full-width actions */
+
+@media (max-width: 599px) {
+  .projectclad-modal {
+    align-items: flex-end;
+    padding: 0.5rem;
+  }
+  .projectclad-modal__content {
+    padding: 1.125rem;
+    border-radius: 1.25rem 1.25rem 1rem 1rem;
+  }
+  .projectclad-reject-modal {
+    max-height: calc(100dvh - 1rem);
+  }
+  .projectclad-modal-buttons .projectclad-flat-btn,
+  .projectclad-duplicate-buttons .projectclad-flat-btn,
+  .projectclad-modal__content .projectclad-actions .projectclad-flat-btn {
+    flex: 1;
+  }
 }
 
 /* =====================================================================

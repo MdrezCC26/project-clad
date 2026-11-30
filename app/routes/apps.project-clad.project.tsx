@@ -20,7 +20,7 @@ import {
   useLocation,
 } from "react-router";
 import prisma from "../db.server";
-import type { ProjectStorefrontStatus } from "@prisma/client";
+import type { Prisma, ProjectStorefrontStatus } from "@prisma/client";
 import { requireAppProxyCustomer, mergeAppProxyParamsFromRequest } from "../utils/appProxy.server";
 import {
   buildVariantPresentation,
@@ -61,16 +61,15 @@ import {
   createPricingAccessCookie,
   hasPricingAccess,
 } from "../utils/pricingAccess.server";
-import { getThemeStyles } from "../utils/themeAssets.server";
-import { PROJECT_CLAD_CURSOR_GLOW_SCRIPT } from "../utils/projectCladCursorGlowScript";
-import { projectCladProxyStylesHref } from "../utils/projectCladProxyStyles.server";
+import { projectCladGlassStylesHref } from "../utils/projectCladGlassStyles.server";
+import { PROJECT_CLAD_GLASS_FONTS_HREF } from "../utils/projectCladGlassFonts";
 import {
   projectCladInlineConfigScript,
   projectCladScriptSrc,
 } from "../utils/projectCladProxyScripts.server";
 import { buildShopBrandingUrls } from "../utils/shopBrandingAssets.server";
-import { ProjectCladStorefrontFooter } from "../components/ProjectCladStorefrontFooter";
-import { ProjectCladStorefrontNav } from "../components/ProjectCladStorefrontNav";
+import { GlassSteelFooter } from "../components/GlassSteelFooter";
+import { GlassSteelHeader } from "../components/GlassSteelHeader";
 import { getStorefrontAppNav } from "../utils/storefrontAppNav";
 import { STOREFRONT_ORDER_CONFIRMED_ACTIVITY } from "../utils/projectActivity.shared";
 import { deleteStorefrontProject } from "../utils/deleteStorefrontProject.server";
@@ -91,10 +90,6 @@ import {
 } from "../utils/purchaseOrderPdfStorage.server";
 import { createBackupDraftOrderForJob, settleBackupDraftOrderOnPaidBestEffort } from "../utils/shopifyDraftOrder.server";
 import { ensureJobOrderNumberForShop } from "../utils/jobOrderNumber.server";
-import {
-  CANADIAN_CLADDING_STOREFRONT_LOGO_URL,
-  buildCanadianCladdingLogoSrcSet,
-} from "../utils/canadianCladdingStorefrontLogo";
 import {
   isPrePlacedOrderLifecycle,
   jobCountsTowardProjectSubtotal,
@@ -187,7 +182,6 @@ import {
   collectOrderLineDimensionRows,
   collectOrderLineSpecMap,
   formatGirthDisplay,
-  formatJobCreatedMmDdYyyy,
   formatValuesUsedDisplay,
   isCustomDimensionLineSpec,
   isWrappingOrderLineNote,
@@ -196,7 +190,21 @@ import {
   titleCaseWords,
 } from "../utils/orderLineSpecs";
 import { buildOpcPrefillHref } from "../utils/opcPrefill";
-import { collectOrderLineNotes } from "../utils/orderLineNote";
+import {
+  collectOrderLineNotes,
+  orderLineNoteEditText,
+  withOrderLineNote,
+} from "../utils/orderLineNote";
+import { computeProjectTotals, formatCad } from "../utils/projectTotals";
+import {
+  capitalizeFirst,
+  groupTimelineItems,
+  groupedActivityLabel,
+  orderLabel,
+  relativeTimeLabel,
+  timelineIconKind,
+  type TimelineIconKind,
+} from "../utils/projectTimeline";
 import { OrderLineNoteBox } from "../components/OrderLineNoteBox";
 import {
   isShapeBuilderLine,
@@ -955,8 +963,13 @@ function pushOrderLinePropertyDisplay(
     }
   }
 
-  const nameLower = label.trim().toLowerCase();
-  if (nameLower === "color") {
+  const nameLower = label.trim().toLowerCase().replace(/_/g, " ");
+  if (
+    nameLower === "color" ||
+    nameLower === "colour" ||
+    nameLower === "color picker" ||
+    nameLower === "colour picker"
+  ) {
     const cat = resolveColourCatalogueLine(v);
     if (cat) {
       chips.push(
@@ -965,6 +978,7 @@ function pushOrderLinePropertyDisplay(
           className="project-clad-order-card-chip project-clad-order-card-chip--colour"
           title={v}
         >
+          <span className="project-clad-order-card-chip__k">Colour</span>
           <span
             className="project-clad-order-card-colour-swatch"
             style={{ backgroundColor: cat.hex }}
@@ -982,9 +996,19 @@ function pushOrderLinePropertyDisplay(
   // Notes render in full under the tile (OrderLineNoteBox), not as a chip.
   if (isWrappingOrderLineNote(label)) return;
 
+  /* Keys arrive as raw property names ("color picker", "length"): sentence-case them, and say
+     "Colour" for the colour picker even when the value is not in the catalogue. */
+  const isColourKey =
+    nameLower === "color" ||
+    nameLower === "colour" ||
+    nameLower === "color picker" ||
+    nameLower === "colour picker";
+  const displayLabel = isColourKey
+    ? "Colour"
+    : label.charAt(0).toUpperCase() + label.slice(1);
   chips.push(
     <span key={key} className="project-clad-order-card-chip">
-      <span className="project-clad-order-card-chip__k">{label}</span>
+      <span className="project-clad-order-card-chip__k">{displayLabel}</span>
       <span className="project-clad-order-card-chip__v">{v}</span>
     </span>,
   );
@@ -1363,11 +1387,10 @@ function sortFilteredJobs(list: JobView[], sort: OrdersSortKey): JobView[] {
   return out;
 }
 
-function jobMatchesOrderSearch(job: JobView, qRaw: string): boolean {
-  const q = qRaw.trim().toLowerCase();
-  if (!q) return true;
-  const parts = q.split(/\s+/).filter(Boolean);
-  const hay = [
+/** Lowercased text an order search matches against. Also rendered as `data-pc-order-search`
+ *  so project-orders-sort.js can filter in the browser with the same rules. */
+function orderSearchHaystack(job: JobView): string {
+  return [
     job.name,
     job.orderName || "",
     job.orderNumber != null ? String(job.orderNumber) : "",
@@ -1376,7 +1399,19 @@ function jobMatchesOrderSearch(job: JobView, qRaw: string): boolean {
   ]
     .join(" ")
     .toLowerCase();
+}
+
+function jobMatchesOrderSearch(job: JobView, qRaw: string): boolean {
+  const q = qRaw.trim().toLowerCase();
+  if (!q) return true;
+  const parts = q.split(/\s+/).filter(Boolean);
+  const hay = orderSearchHaystack(job);
   return parts.every((part) => hay.includes(part));
+}
+
+/** Toolbar status filter bucket: "quote" until the order is placed, then "ordered". */
+function orderStatusBucket(job: JobView): "quote" | "ordered" {
+  return isPrePlacedOrderLifecycle(job.orderLifecycleStatus) ? "quote" : "ordered";
 }
 
 /** Optional per-line unit price from save-order-edit JSON (two decimals for Prisma `Decimal`). */
@@ -1486,11 +1521,17 @@ type ProjectView = {
   subtotal: number;
 };
 
-const formatPrice = (value: string | number) => {
-  const num = Number(value || 0);
-  if (Number.isNaN(num)) return "$0.00";
-  return `$${num.toFixed(2)}`;
-};
+/** `2026.11.27` — the date style used across the storefront pages. */
+function formatProjectCreatedYmd(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "—";
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${d.getFullYear()}.${m}.${day}`;
+}
+
+/** CAD, two decimals, thousands separators (shared formatter). */
+const formatPrice = (value: string | number) => formatCad(value);
 
 /** Full-width row under the line grid when the variant cannot be resolved (mockup-style notice). */
 function OrderLineUnknownVariantNotice({ item }: { item: JobItemView }) {
@@ -1551,7 +1592,6 @@ function OrderFinancePanel({
   orderFootShopify,
   pricingUnlocked,
   taxRatePercent,
-  shipProvince,
   isDelivery,
   deliveryAddress,
   siteContactName,
@@ -1651,60 +1691,51 @@ function OrderFinancePanel({
   const addressEmpty = showAddressRow && !trimmedAddress;
   const poRaw = (poFooterDisplay ?? "").trim();
   const hasPo = poRaw.length > 0 && poRaw !== "—";
-  const provinceLabel = shipProvince?.trim()
-    ? `HST ${shipProvince.trim()} ${taxRatePercent}%`
-    : `HST ${taxRatePercent}%`;
 
   return (
     <div className="project-clad-order-finance">
       <div className="project-clad-order-finance__left">
-        <p className="project-clad-order-finance__label">Contact &amp; Delivery</p>
-        <div className="project-clad-order-finance__list">
-          <div className="project-clad-order-finance__row">
-            <span className="project-clad-order-finance__icon" aria-hidden="true">
-              {showAddressRow ? (
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
-                  <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z" />
-                  <circle cx="12" cy="10" r="3" />
-                </svg>
-              ) : (
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
-                  <path d="M3 9l1-5h16l1 5" />
-                  <path d="M3 9h18v11a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9z" />
-                  <path d="M8 13h8" />
-                </svg>
-              )}
-            </span>
-            <span className="project-clad-order-finance__text">
-              <span className="project-clad-order-finance__k">{deliveryLabel}</span>
-              <span
-                className={
-                  addressEmpty
-                    ? "project-clad-order-finance__v project-clad-order-finance__v--empty"
-                    : "project-clad-order-finance__v"
-                }
-              >
-                {deliveryValue}
-              </span>
+        <p className="project-clad-order-finance__label">Contact &amp; delivery</p>
+
+        <div className="project-clad-order-finance__row project-clad-order-finance__row--between">
+          <div className="project-clad-order-finance__field">
+            <span className="project-clad-order-finance__k">{deliveryLabel}</span>
+            <span
+              className={
+                addressEmpty
+                  ? "project-clad-order-finance__v project-clad-order-finance__v--empty"
+                  : "project-clad-order-finance__v"
+              }
+            >
+              {deliveryValue}
             </span>
           </div>
+          {/* Opens this order's Delivery & status dialog (project-orders-sort.js clicks the
+              order's own `data-projectclad-delivery-options` button, which carries the data). */}
+          <button
+            type="button"
+            className="pc-od-text-btn project-clad-order-finance__change"
+            data-pc-delivery-change
+            data-job-id={jobId}
+          >
+            {canEditSiteContact ? "Change" : "View"}
+          </button>
+        </div>
 
-          <div className="project-clad-order-finance__row">
-            <span className="project-clad-order-finance__icon" aria-hidden="true">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
-                <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
-                <polyline points="14 2 14 8 20 8" />
-                <line x1="8" y1="13" x2="16" y2="13" />
-                <line x1="8" y1="17" x2="13" y2="17" />
-              </svg>
-            </span>
-            <span className="project-clad-order-finance__text">
-              <span className="project-clad-order-finance__k">Purchase Order #</span>
-              {/*
-               * Purchase Order # is OPTIONAL — no `required`, no red glow,
-               * no Order Now gate. The badge / placeholder still surface
-               * status, but the user can place orders without it.
-               */}
+        {/* Purchase order # is optional: no `required`, never gates Order now. */}
+        <div className="project-clad-order-finance__row">
+          <div className="project-clad-order-finance__field">
+            {canEditPurchaseOrder ? (
+              <label
+                className="project-clad-order-finance__k"
+                htmlFor={`projectclad-purchase-order-${jobId}`}
+              >
+                Purchase order # <span className="project-clad-order-finance__opt">(optional)</span>
+              </label>
+            ) : (
+              <span className="project-clad-order-finance__k">Purchase order #</span>
+            )}
+            <div className="project-clad-order-finance__po-line">
               {canEditPurchaseOrder ? (
                 <input
                   id={`projectclad-purchase-order-${jobId}`}
@@ -1713,8 +1744,7 @@ function OrderFinancePanel({
                   data-projectclad-purchase-order-input
                   data-job-id={jobId}
                   data-original-purchase-order={hasPo ? poRaw : ""}
-                  placeholder="Optional"
-                  aria-label="Purchase order number"
+                  placeholder="e.g. PO-4471"
                   autoComplete="off"
                   className="project-clad-order-finance__input"
                 />
@@ -1737,198 +1767,111 @@ function OrderFinancePanel({
                 purchaseOrderPdfFileName={purchaseOrderPdfFileName}
                 purchaseOrderPdfUrl={purchaseOrderPdfUrl}
               />
-            </span>
-            {hasPo ? (
-              <span
-                className="project-clad-order-finance__check"
-                aria-label="Provided"
-                title="Provided"
-              >
-                <svg
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth={3}
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  aria-hidden="true"
-                >
-                  <polyline points="20 6 9 17 4 12" />
-                </svg>
-              </span>
-            ) : null}
-          </div>
-
-          <div className="project-clad-order-finance__row">
-            <span className="project-clad-order-finance__icon" aria-hidden="true">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
-                <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" />
-                <circle cx="12" cy="7" r="4" />
-              </svg>
-            </span>
-            <span className="project-clad-order-finance__text">
-              <span className="project-clad-order-finance__k">Contact</span>
-              {canEditSiteContact ? (
-                <input
-                  id={`projectclad-site-contact-name-${jobId}`}
-                  type="text"
-                  defaultValue={trimmedContactName}
-                  data-projectclad-site-contact-name-input
-                  data-job-id={jobId}
-                  data-original-site-contact-name={trimmedContactName}
-                  placeholder="Required"
-                  aria-label="Site contact name"
-                  autoComplete="name"
-                  required
-                  className={
-                    hasContactName
-                      ? "project-clad-order-finance__input"
-                      : "project-clad-order-finance__input project-clad-order-finance__input--required"
-                  }
-                />
-              ) : (
-                <span
-                  className={
-                    hasContactName
-                      ? "project-clad-order-finance__v"
-                      : "project-clad-order-finance__v project-clad-order-finance__v--empty project-clad-order-finance__v--required"
-                  }
-                >
-                  {hasContactName ? trimmedContactName : "Required"}
-                </span>
-              )}
-            </span>
-            {hasContactName ? (
-              <span
-                className="project-clad-order-finance__check"
-                aria-label="Provided"
-                title="Provided"
-              >
-                <svg
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth={3}
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  aria-hidden="true"
-                >
-                  <polyline points="20 6 9 17 4 12" />
-                </svg>
-              </span>
-            ) : (
-              <span className="project-clad-order-finance__badge">
-                Required
-              </span>
-            )}
-          </div>
-
-          <div className="project-clad-order-finance__row">
-            <span className="project-clad-order-finance__icon" aria-hidden="true">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
-                <path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z" />
-              </svg>
-            </span>
-            <span className="project-clad-order-finance__text">
-              <span className="project-clad-order-finance__k">Phone Number</span>
-              {canEditSiteContact ? (
-                <input
-                  id={`projectclad-site-contact-phone-${jobId}`}
-                  type="tel"
-                  inputMode="tel"
-                  defaultValue={trimmedContactPhone}
-                  data-projectclad-site-contact-phone-input
-                  data-projectclad-phone-format
-                  data-job-id={jobId}
-                  data-original-site-contact-phone={trimmedContactPhone}
-                  placeholder="(123) 456-7890"
-                  aria-label="Site contact phone"
-                  autoComplete="tel"
-                  required
-                  className={
-                    hasContactPhone
-                      ? "project-clad-order-finance__input"
-                      : "project-clad-order-finance__input project-clad-order-finance__input--required"
-                  }
-                />
-              ) : (
-                <span
-                  className={
-                    hasContactPhone
-                      ? "project-clad-order-finance__v"
-                      : "project-clad-order-finance__v project-clad-order-finance__v--empty project-clad-order-finance__v--required"
-                  }
-                >
-                  {hasContactPhone ? (
-                    <a
-                      className="project-clad-order-finance__phone"
-                      href={phoneTelHref(trimmedContactPhone)}
-                    >
-                      {trimmedContactPhone}
-                    </a>
-                  ) : (
-                    "Required"
-                  )}
-                </span>
-              )}
-            </span>
-            {hasContactPhone ? (
-              <span
-                className="project-clad-order-finance__check"
-                aria-label="Provided"
-                title="Provided"
-              >
-                <svg
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth={3}
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  aria-hidden="true"
-                >
-                  <polyline points="20 6 9 17 4 12" />
-                </svg>
-              </span>
-            ) : (
-              <span className="project-clad-order-finance__badge">
-                Required
-              </span>
-            )}
-          </div>
-
-          <div className="project-clad-order-finance__row">
-            <span className="project-clad-order-finance__icon" aria-hidden="true">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
-                <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z" />
-                <polyline points="3.27 6.96 12 12.01 20.73 6.96" />
-                <line x1="12" y1="22.08" x2="12" y2="12" />
-              </svg>
-            </span>
-            <span className="project-clad-order-finance__text">
-              <span className="project-clad-order-finance__k">Total Order Quantity</span>
-              <span className="project-clad-order-finance__v">
-                {totalQty} {totalQty === 1 ? "unit" : "units"}
-              </span>
-            </span>
-          </div>
-
-          {orderFootShopify ? (
-            <div className="project-clad-order-finance__row">
-              <span className="project-clad-order-finance__icon" aria-hidden="true">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
-                  <circle cx="9" cy="21" r="1" />
-                  <circle cx="20" cy="21" r="1" />
-                  <path d="M1 1h4l2.68 13.39a2 2 0 0 0 2 1.61h9.72a2 2 0 0 0 2-1.61L23 6H6" />
-                </svg>
-              </span>
-              <span className="project-clad-order-finance__text">
-                <span className="project-clad-order-finance__k">Shopify Order</span>
-                <span className="project-clad-order-finance__v">{orderFootShopify}</span>
-              </span>
             </div>
+          </div>
+        </div>
+
+        {/* Site contact + phone gate Order now. Their "required" styling is pure CSS on
+            `:required:placeholder-shown`, so it clears as soon as something is typed. */}
+        <div className="project-clad-order-finance__row project-clad-order-finance__contact">
+          <div className="project-clad-order-finance__field">
+            {canEditSiteContact ? (
+              <label
+                className="project-clad-order-finance__k"
+                htmlFor={`projectclad-site-contact-name-${jobId}`}
+              >
+                Site contact <span aria-hidden="true">*</span>
+              </label>
+            ) : (
+              <span className="project-clad-order-finance__k">Site contact</span>
+            )}
+            {canEditSiteContact ? (
+              <input
+                id={`projectclad-site-contact-name-${jobId}`}
+                type="text"
+                defaultValue={trimmedContactName}
+                data-projectclad-site-contact-name-input
+                data-job-id={jobId}
+                data-original-site-contact-name={trimmedContactName}
+                placeholder="Who do we call?"
+                autoComplete="name"
+                required
+                className="project-clad-order-finance__input"
+              />
+            ) : (
+              <span
+                className={
+                  hasContactName
+                    ? "project-clad-order-finance__v"
+                    : "project-clad-order-finance__v project-clad-order-finance__v--required"
+                }
+              >
+                {hasContactName ? trimmedContactName : "Required"}
+              </span>
+            )}
+          </div>
+          <div className="project-clad-order-finance__field">
+            {canEditSiteContact ? (
+              <label
+                className="project-clad-order-finance__k"
+                htmlFor={`projectclad-site-contact-phone-${jobId}`}
+              >
+                Phone <span aria-hidden="true">*</span>
+              </label>
+            ) : (
+              <span className="project-clad-order-finance__k">Phone</span>
+            )}
+            {canEditSiteContact ? (
+              <input
+                id={`projectclad-site-contact-phone-${jobId}`}
+                type="tel"
+                inputMode="tel"
+                defaultValue={trimmedContactPhone}
+                data-projectclad-site-contact-phone-input
+                data-projectclad-phone-format
+                data-job-id={jobId}
+                data-original-site-contact-phone={trimmedContactPhone}
+                placeholder="(123) 456-7890"
+                autoComplete="tel"
+                required
+                className="project-clad-order-finance__input"
+              />
+            ) : (
+              <span
+                className={
+                  hasContactPhone
+                    ? "project-clad-order-finance__v"
+                    : "project-clad-order-finance__v project-clad-order-finance__v--required"
+                }
+              >
+                {hasContactPhone ? (
+                  <a
+                    className="project-clad-order-finance__phone"
+                    href={phoneTelHref(trimmedContactPhone)}
+                  >
+                    {trimmedContactPhone}
+                  </a>
+                ) : (
+                  "Required"
+                )}
+              </span>
+            )}
+          </div>
+          {canEditSiteContact ? (
+            <p className="project-clad-order-finance__hint">
+              Add a site contact and phone to place this order.
+            </p>
           ) : null}
         </div>
+
+        {orderFootShopify ? (
+          <div className="project-clad-order-finance__row">
+            <div className="project-clad-order-finance__field">
+              <span className="project-clad-order-finance__k">Shopify order</span>
+              <span className="project-clad-order-finance__v">{orderFootShopify}</span>
+            </div>
+          </div>
+        ) : null}
       </div>
 
       <div className="project-clad-order-finance__right">
@@ -1948,7 +1891,9 @@ function OrderFinancePanel({
         )}
         <div className="project-clad-order-finance__card">
           <div className="project-clad-order-finance__fin project-clad-order-finance__fin--muted">
-            <span className="project-clad-order-finance__fin-k">Subtotal</span>
+            <span className="project-clad-order-finance__fin-k">
+              Subtotal · {totalQty} {totalQty === 1 ? "unit" : "units"}
+            </span>
             <span
               className="project-clad-order-finance__fin-v"
               data-projectclad-price
@@ -1970,9 +1915,7 @@ function OrderFinancePanel({
             </span>
           </div>
           <div className="project-clad-order-finance__fin project-clad-order-finance__fin--muted">
-            <span className="project-clad-order-finance__fin-k">
-              Tax ({taxRatePercent}%)
-            </span>
+            <span className="project-clad-order-finance__fin-k">HST ({taxRatePercent}%)</span>
             <span
               className="project-clad-order-finance__fin-v"
               data-projectclad-price
@@ -1983,7 +1926,9 @@ function OrderFinancePanel({
           </div>
           <div className="project-clad-order-finance__divider" />
           <div className="project-clad-order-finance__fin project-clad-order-finance__fin--total">
-            <span className="project-clad-order-finance__fin-k">Total</span>
+            <span className="project-clad-order-finance__fin-k">
+              Total <span className="project-clad-order-finance__currency">CAD</span>
+            </span>
             <span
               className="project-clad-order-finance__fin-v"
               data-projectclad-price
@@ -1994,9 +1939,7 @@ function OrderFinancePanel({
                 : hiddenPrice}
             </span>
           </div>
-          <div className="project-clad-order-finance__tax-meta">
-            CAD · incl. {provinceLabel}
-          </div>
+
         </div>
         {actionsSlot ? (
           <div className="project-clad-order-finance__actions">{actionsSlot}</div>
@@ -3020,6 +2963,71 @@ const redirectToProject = (
   return redirect(`${origin}${storefrontProjectActionPath}?${qs.toString()}`);
 };
 
+/**
+ * Which events count as "the same source" for timeline grouping. Only event types with a
+ * grouped headline (see `groupedActivityLabel`) group; everything else stays one row each.
+ */
+function activityGroupSource(ev: ActivityFeedItem): string | null {
+  const p =
+    ev.payload && typeof ev.payload === "object"
+      ? (ev.payload as Record<string, unknown>)
+      : {};
+  switch (ev.type) {
+    case "order_moved_in":
+      return String(p.fromProjectName || "").trim();
+    case "order_moved_out":
+      return String(p.toProjectName || "").trim();
+    case "order_created":
+    case "storefront_order_confirmed":
+    case "order_paid":
+    case "order_approved":
+      return ev.actorLabel?.trim() || "System";
+    default:
+      return null;
+  }
+}
+
+/** Small stroke icon in the timeline's left circle. */
+function TimelineIcon({ kind }: { kind: TimelineIconKind }) {
+  const common = {
+    width: 14,
+    height: 14,
+    viewBox: "0 0 24 24",
+    fill: "none",
+    stroke: "currentColor",
+    strokeWidth: 2,
+    strokeLinecap: "round" as const,
+    strokeLinejoin: "round" as const,
+    "aria-hidden": true,
+    focusable: false,
+  };
+  return (
+    <span className="pc-od-tl__icon" aria-hidden="true">
+      {kind === "comment" ? (
+        <svg {...common}>
+          <path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z" />
+        </svg>
+      ) : kind === "moved" ? (
+        <svg {...common}>
+          <path d="M5 12h14M13 6l6 6-6 6" />
+        </svg>
+      ) : kind === "placed" ? (
+        <svg {...common} strokeWidth={2.5}>
+          <path d="M20 6L9 17l-5-5" />
+        </svg>
+      ) : kind === "status" ? (
+        <svg {...common}>
+          <path d="M20 11a8 8 0 0 0-14.3-4.9L4 8M4 4v4h4M4 13a8 8 0 0 0 14.3 4.9L20 16M20 20v-4h-4" />
+        </svg>
+      ) : (
+        <svg {...common}>
+          <circle cx="12" cy="12" r="2.5" fill="currentColor" stroke="none" />
+        </svg>
+      )}
+    </span>
+  );
+}
+
 /** One-line activity text for the timeline (paired with actor + time in the UI). */
 function formatActivitySummary(ev: ActivityFeedItem): string {
   const p =
@@ -3028,14 +3036,16 @@ function formatActivitySummary(ev: ActivityFeedItem): string {
       : {};
   switch (ev.type) {
     case "order_created": {
-      const jn = String(p.jobName || "Order");
+      /* "New order 12343" / "New order 2" (never "New order Order 2"). */
+      const named = orderLabel(String(p.jobName || ""));
+      const lowered = named.charAt(0).toLowerCase() + named.slice(1);
       const reorderFrom = String(p.reorderedFromJobName || "").trim();
       if (reorderFrom) {
-        const kind = p.draft === true ? "Draft order" : "New order";
-        return `${kind} ${jn} (reorder from ${reorderFrom})`;
+        const kind = p.draft === true ? "Draft" : "New";
+        return `${kind} ${lowered} (reorder from ${reorderFrom})`;
       }
       const from = String(p.copiedFrom || "").trim();
-      return from ? `New order ${jn} (from ${from})` : `New order ${jn}`;
+      return from ? `New ${lowered} (from ${from})` : `New ${lowered}`;
     }
     case "order_approved": {
       if (p.scope === "project") {
@@ -3086,6 +3096,21 @@ function formatActivitySummary(ev: ActivityFeedItem): string {
     }
     case "project_owner_transferred":
       return "Project ownership transferred";
+    case "project_created":
+      return "Project created";
+    case "order_moved_in": {
+      const from = String(p.fromProjectName || "").trim();
+      return `${orderLabel(String(p.jobName || ""))} moved here${from ? ` from ${from}` : ""}`;
+    }
+    case "order_moved_out": {
+      const to = String(p.toProjectName || "").trim();
+      return `${orderLabel(String(p.jobName || ""))} moved${to ? ` to ${to}` : " to another project"}`;
+    }
+    case "project_merged": {
+      const from = String(p.fromProjectName || "").trim();
+      const n = Number(p.orderCount) || 0;
+      return `Project ${from || "another project"} merged in (${n} ${n === 1 ? "order" : "orders"})`;
+    }
     default:
       return ev.type.replace(/_/g, " ");
   }
@@ -3110,130 +3135,16 @@ function formatProjectDisplayDateTime(
   });
 }
 
-function ProjectActivityCommentLine({
-  authorLabel,
-  createdAt,
-  body,
-  emptyAuthorLabel = "Unknown",
-}: {
-  authorLabel: string;
-  createdAt: string;
-  body: string;
-  /** Shown when authorLabel is blank (e.g. "System" for automated activity). */
-  emptyAuthorLabel?: string;
-}) {
-  const name = authorLabel.trim() || emptyAuthorLabel;
-  const when = formatProjectDisplayDateTime(createdAt, {
-    year: "numeric",
-    month: "numeric",
-    day: "numeric",
-    hour: "numeric",
-    minute: "2-digit",
-  });
-  const msg = body.replace(/\s+/g, " ").trim();
-  const full = `${name} - ${when}: ${msg}`;
-  return (
-    <div
-      className="project-clad-activity-feed__comment-line project-clad-comments-card__inner"
-      title={full}
-    >
-      <div className="project-clad-comments-card__header">
-        <span className="project-clad-activity-feed__comment-line-name project-clad-comments-card__name">
-          {name}
-        </span>
-        <time className="project-clad-comments-card__time project-clad-muted" dateTime={createdAt}>
-          {when}
-        </time>
-      </div>
-      <div className="project-clad-activity-feed__comment-line-msg project-clad-comments-card__body">
-        {msg}
-      </div>
-    </div>
-  );
-}
-
-function shortLocaleActivityTime(iso: string) {
+/** Tooltip text for a timeline time: full date and time, Ottawa time. */
+function fullTimelineTime(iso: string): string {
   return formatProjectDisplayDateTime(iso, {
+    weekday: "short",
+    year: "numeric",
     month: "short",
     day: "numeric",
     hour: "numeric",
     minute: "2-digit",
   });
-}
-
-function projectActivityRowVisualKind(ev: ActivityFeedItem): "success" | "info" | "neutral" {
-  const t = ev.type;
-  if (
-    t === STOREFRONT_ORDER_CONFIRMED_ACTIVITY ||
-    t === "order_paid" ||
-    t === "order_approved" ||
-    t === "order_approved_work_queue"
-  ) {
-    return "success";
-  }
-  if (
-    t === "order_created" ||
-    t === "approval_requested" ||
-    t === "job_item_variant_swapped"
-  ) {
-    return "info";
-  }
-  return "neutral";
-}
-
-function ProjectCcV2ActivityRow({
-  item,
-  viewerIsAdmin,
-}: {
-  item: Extract<ProjectTimelineItem, { kind: "activity" }>;
-  viewerIsAdmin: boolean;
-}) {
-  const title =
-    formatActivitySummary(item) +
-    (item.visibility === "admin" && viewerIsAdmin ? " · Internal" : "");
-  const actor = item.actorLabel?.trim() || "System";
-  const meta = `${actor} · ${shortLocaleActivityTime(item.createdAt)}`;
-  const kind = projectActivityRowVisualKind(item);
-  const tip = `${title} — ${meta}`;
-  return (
-    <li
-      className={`project-clad-cc-v2-activity-row project-clad-cc-v2-activity-row--${kind}`}
-      title={tip}
-    >
-      <span className="project-clad-cc-v2-activity-row__icon" aria-hidden="true">
-        {kind === "success" ? (
-          <svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true">
-            <path
-              d="M20 6L9 17l-5-5"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2.5"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            />
-          </svg>
-        ) : kind === "info" ? (
-          <svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true">
-            <path
-              d="M12 5v14M5 12h14"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2.5"
-              strokeLinecap="round"
-            />
-          </svg>
-        ) : (
-          <svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true">
-            <circle cx="12" cy="12" r="2.75" fill="currentColor" />
-          </svg>
-        )}
-      </span>
-      <div className="project-clad-cc-v2-activity-row__body">
-        <p className="project-clad-cc-v2-activity-row__title">{title}</p>
-        <p className="project-clad-cc-v2-activity-row__meta">{meta}</p>
-      </div>
-    </li>
-  );
 }
 
 function MemberRoleSelect({
@@ -3295,7 +3206,9 @@ function MemberRoleSelect({
 }
 
 export const loader = async ({ request }: LoaderFunctionArgs) => {
-  const proxyStylesHref = projectCladProxyStylesHref(request);
+  /* Glass Steel page: loads project-clad-glass.css only, never the legacy proxy bundle or the
+     live theme's CSS (same contract as the projects list). */
+  const glassStylesHref = projectCladGlassStylesHref(request);
   const proxyScriptSrcs = {
     main: projectCladScriptSrc(request, "project-main.js"),
     customerSearch: projectCladScriptSrc(request, "project-customer-search.js"),
@@ -3319,12 +3232,9 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
   const { shop, customerId: viewerCustomerId, customerEmail } =
     requireAppProxyCustomer(request);
   const customerId = viewerCustomerId as string;
-  const [themeStyles, settings] = await Promise.all([
-    getThemeStyles(shop),
-    prisma.shopSettings.findFirst({
-      where: { shop: shopStringFilter(shop) },
-    }),
-  ]);
+  const settings = await prisma.shopSettings.findFirst({
+    where: { shop: shopStringFilter(shop) },
+  });
   const projectId = getProjectId(request);
 
   if (!projectId) {
@@ -3881,7 +3791,7 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
   })();
 
   return {
-    proxyStylesHref,
+    glassStylesHref,
     proxyScriptSrcs,
     proxyScriptConfig,
     project: payload,
@@ -3944,7 +3854,6 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
     viewerIsAdmin,
     memberLookupError,
     variantLookupError,
-    themeStyles,
     shop,
     ...buildShopBrandingUrls({ request, shop, settings }),
     viewerCanFulfill,
@@ -3963,6 +3872,11 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
     },
     projectFormActionUrl: mergeAppProxyParamsFromRequest(
       `${storefrontProjectActionPath}?id=${encodeURIComponent(project.id)}`,
+      request,
+    ),
+    /** Every Ordered order's shop slip in one printable document (routes/…shop-slips). */
+    packingSlipsUrl: mergeAppProxyParamsFromRequest(
+      `/apps/project-clad/shop-slips?id=${encodeURIComponent(project.id)}`,
       request,
     ),
     /* First selectable preferred-delivery date, as `YYYY-MM-DD`. Computed here rather
@@ -4333,6 +4247,8 @@ export const action = async ({ request }: ActionFunctionArgs) => {
               itemId?: unknown;
               quantity?: unknown;
               unitPrice?: unknown;
+              /** Line note text from Edit order; only sent when it changed. */
+              note?: unknown;
             }>
           ).filter(
             (u) =>
@@ -4541,11 +4457,30 @@ export const action = async ({ request }: ActionFunctionArgs) => {
                   const priceStr = allowUnitPricePersistence
                     ? parseOptionalUnitPrice(u.unitPrice)
                     : null;
-                  const data: { quantity: number; priceSnapshot?: string } = {
+                  const data: {
+                    quantity: number;
+                    priceSnapshot?: string;
+                    customData?: Prisma.InputJsonValue;
+                  } = {
                     quantity,
                   };
                   if (priceStr !== null) {
                     data.priceSnapshot = priceStr;
+                  }
+                  /* Notes are text only — no effect on price or drawing — so they are editable
+                     here, unlike dimensions (those go through Edit part). */
+                  if (typeof u.note === "string" && u.note.length <= 5000) {
+                    const props = Array.isArray(row.customData)
+                      ? (row.customData as { name: string; value: string }[]).filter(
+                          (p) => typeof p?.name === "string" && typeof p?.value === "string",
+                        )
+                      : [];
+                    if (u.note.trim() !== orderLineNoteEditText(props).trim()) {
+                      data.customData = withOrderLineNote(
+                        props,
+                        u.note,
+                      ) as unknown as Prisma.InputJsonValue;
+                    }
                   }
                   await prisma.jobItem.update({
                     where: { id: itemId },
@@ -4570,7 +4505,7 @@ export const action = async ({ request }: ActionFunctionArgs) => {
                         "Open the project link below to review the current order.",
                       ]
                     : [
-                        `Someone edited order "${jobTitleForMessage}" (quantities, line unit prices, name, or removed lines).`,
+                        `Someone edited order "${jobTitleForMessage}" (quantities, line unit prices, notes, name, or removed lines).`,
                         "Open the project link below to review the current order contents.",
                       ],
                 });
@@ -4974,13 +4909,29 @@ export const action = async ({ request }: ActionFunctionArgs) => {
 
   if (intent === "add-comment") {
     const text = String(formData.get("body") || "").trim();
-    if (text && text.length <= 8000) {
-      await prisma.projectComment.create({
-        data: {
-          projectId,
-          authorCustomerId: customerId,
-          body: text,
-        },
+    /* The timeline composer posts in the background and asks for JSON; a plain form submit
+       (no JS) still gets the redirect back to the project. */
+    const wantsJson = (request.headers.get("accept") || "").includes("application/json");
+    if (!text || text.length > 8000) {
+      if (wantsJson) {
+        return Response.json(
+          { error: text ? "Comments can be up to 8000 characters." : "Write a comment first." },
+          { status: 400 },
+        );
+      }
+      return redirectToProject(request, projectId, shop);
+    }
+    const created = await prisma.projectComment.create({
+      data: {
+        projectId,
+        authorCustomerId: customerId,
+        body: text,
+      },
+    });
+    if (wantsJson) {
+      return Response.json({
+        ok: true,
+        comment: { id: created.id, body: created.body, createdAt: created.createdAt.toISOString() },
       });
     }
     return redirectToProject(request, projectId, shop);
@@ -7291,25 +7242,6 @@ function OrderFootShopifyCell(job: JobView) {
   );
 }
 
-/** Same ink as grey nav / menu pills (--pc-btn-neu-fg); inline beats many theme rules on app proxy. */
-const JOB_EDIT_ORDER_LABEL_STYLE: CSSProperties = {
-  fontFamily: '"Bakbak One", Helvetica, "Helvetica Neue", Arial, sans-serif',
-  fontWeight: 400,
-  fontSize: "0.68rem",
-  letterSpacing: "0.05em",
-  color: "var(--pc-btn-neu-fg)",
-  WebkitFontSmoothing: "antialiased",
-};
-
-const JOB_EDIT_ORDER_INPUT_STYLE: CSSProperties = {
-  fontFamily: '"Bakbak One", Helvetica, "Helvetica Neue", Arial, sans-serif',
-  fontWeight: 400,
-  fontSize: "calc(0.8rem * var(--pc-text-scale))",
-  letterSpacing: "0.03em",
-  color: "var(--pc-btn-neu-fg)",
-  WebkitFontSmoothing: "antialiased",
-};
-
 function storefrontBrowseLinksFromNav(
   links: readonly { label: string; url: string }[],
 ): { shopUrl: string; customPartUrl: string } {
@@ -7334,7 +7266,7 @@ function storefrontBrowseLinksFromNav(
 
 export default function ProjectDetailPage() {
   const {
-    proxyStylesHref,
+    glassStylesHref,
     proxyScriptSrcs,
     proxyScriptConfig,
     project,
@@ -7355,18 +7287,15 @@ export default function ProjectDetailPage() {
     variantLookupError,
     shop,
     storefrontAppNav,
-    logoUrl,
-    backgroundLogoUrl,
-    themeStyles,
     viewerCanFulfill,
     viewerCanPlaceShopOrders,
     orderNowAccountBlockedMessage,
     viewerHasNATag,
     shopDeliveryFee,
     navAccountInitial,
-    navAccountFirstName,
     ownerCompanyForShare,
     projectFormActionUrl,
+    packingSlipsUrl,
     preferredDeliveryDateMinYmd,
   } = useLoaderData<typeof loader>();
 
@@ -7407,17 +7336,6 @@ export default function ProjectDetailPage() {
     if (st === "approved") return false;
     if (st === "awaiting") return true;
     return job.orderLifecycleStatus === "pending_review";
-  };
-
-  const getJobApprovalInfo = (jobId: string) => {
-    const r = approvalRequests.find(
-      (a) => a.jobId === (jobId || "") && a.itemId === "",
-    );
-    if (!r?.approvedAt || !r.approvedBy) return null;
-    return {
-      approvedAt: r.approvedAt,
-      approvedBy: r.approvedBy,
-    };
   };
 
   const hasCompleteDeliveryAddress = Boolean(
@@ -7524,73 +7442,51 @@ export default function ProjectDetailPage() {
     [storefrontAppNav.links],
   );
 
-  const projectCommentTimeline = useMemo(
-    () =>
-      projectTimeline.filter(
-        (i): i is Extract<ProjectTimelineItem, { kind: "comment" }> =>
-          i.kind === "comment",
-      ),
-    [projectTimeline],
-  );
-  const projectActivityTimeline = useMemo(
-    () =>
-      projectTimeline.filter(
-        (i): i is Extract<ProjectTimelineItem, { kind: "activity" }> =>
-          i.kind === "activity",
-      ),
-    [projectTimeline],
-  );
 
-  const [searchParams, setSearchParams] = useSearchParams();
+  const [searchParams] = useSearchParams();
   const selectedJobId = searchParams.get("job");
   const orderListSearchQ = (searchParams.get("q") || "").trim();
 
-  /* Initial sort = "recent" (newest first). The interactive sort lives in an
-     inline <script> at the bottom of the page render that reorders the DOM
-     directly — see `data-pc-orders-sort` + the comments next to the script.
-     Reason: this route is served via the Shopify app proxy where React does
-     not hydrate, so `useState` cannot drive the order of cards. The same
-     pattern is used for the line-image lightbox and every other interactive
-     control on this page. */
-  const visibleJobs = useMemo(() => {
-    const filtered = orderListSearchQ
-      ? project.jobs.filter((job) =>
-          jobMatchesOrderSearch(job, orderListSearchQ),
-        )
-      : project.jobs;
-    return sortFilteredJobs(filtered, "recent");
-  }, [project.jobs, orderListSearchQ]);
+  /* Initial sort = "recent" (newest first). Search, the status filter and re-sorting happen
+     in project-orders-sort.js, which reorders and hides rows in the DOM — this route is
+     served via the Shopify app proxy where React does not hydrate, so `useState` cannot
+     drive the list. Every order is rendered; ones that miss `?q=` start out `hidden` so the
+     first paint already matches what the script will show. */
+  const visibleJobs = useMemo(
+    () => sortFilteredJobs(project.jobs, "recent"),
+    [project.jobs],
+  );
+  const searchMatchedJobCount = orderListSearchQ
+    ? visibleJobs.filter((job) => jobMatchesOrderSearch(job, orderListSearchQ)).length
+    : visibleJobs.length;
+  /* Orders start collapsed; only `?job=` (links from emails, redirects after saves) opens one. */
+  const initiallyOpenJobId = selectedJobId;
 
-  useEffect(() => {
-    if (!selectedJobId || !orderListSearchQ) return;
-    if (!visibleJobs.some((j) => j.id === selectedJobId)) {
-      setSearchParams(
-        (prev) => {
-          const next = new URLSearchParams(prev);
-          next.delete("job");
-          return next;
-        },
-        { replace: true },
-      );
-    }
-  }, [selectedJobId, orderListSearchQ, visibleJobs, setSearchParams]);
+  /* One calculation for the header's "Project total" and the Project total panel (placed
+     orders only; quotes appear in the breakdown). Tax is summed per order so the panel matches
+     the orders' own Payment summaries to the cent. */
+  const projectTotals = computeProjectTotals(
+    project.jobs.map((job) => ({
+      orderLifecycleStatus: job.orderLifecycleStatus,
+      subtotal: Number(job.subtotal) || 0,
+      deliveryFee: feeForJob(job),
+    })),
+  );
 
-  const projectOrderDeliveryFeesTotal = project.jobs.reduce((sum, job) => {
-    if (!jobCountsTowardProjectSubtotal(job.orderLifecycleStatus)) {
-      return sum;
-    }
-    return sum + feeForJob(job);
-  }, 0);
-  /** Line items plus all per-order delivery fees (matches order payment summaries). */
-  const projectSubtotalForDisplay =
-    project.subtotal + projectOrderDeliveryFeesTotal;
-  const projectTaxableForDisplay = projectSubtotalForDisplay;
-  const projectDisplayTax = orderTaxFromSubtotal(projectTaxableForDisplay, {
-    pricesIncludeTax: false,
-  });
-  const projectTotalWithDisplayTax = orderTotalWithTax(projectTaxableForDisplay, {
-    pricesIncludeTax: false,
-  });
+  /* Relative times are rendered on the server at request time (the page does not hydrate). */
+  const renderNowMs = Date.now();
+
+  /* Comments + events, newest first, with bursts of the same event collapsed. */
+  const timelineEntries = groupTimelineItems(
+    projectTimeline.map((item) => ({
+      ...item,
+      groupSource: item.kind === "activity" ? activityGroupSource(item) : null,
+    })),
+  );
+
+  const orderedOrderCount = project.jobs.filter(
+    (job) => job.orderLifecycleStatus === "ordered",
+  ).length;
 
   const isOrderAwaitingApproval = (jobId: string) => {
     if (hasProjectLevelApprovalPending) return true;
@@ -7716,6 +7612,42 @@ export default function ProjectDetailPage() {
     };
   };
 
+  /*
+   * "Order all quotes": exactly the quotes whose own Order now button would be enabled (same
+   * rules: review flow, site contact). The click handler in project-orders-sort.js posts the
+   * existing `confirm-order-now` request for each, one at a time.
+   */
+  const quoteJobs = project.jobs.filter((job) =>
+    isPrePlacedOrderLifecycle(job.orderLifecycleStatus),
+  );
+  const quotesReadyToPlace = canEdit
+    ? quoteJobs.flatMap((job) => {
+        const spec = renderOrderLifecycleActionCard(job);
+        if (spec.kind !== "button" || spec.buttonProps.disabled) return [];
+        if (spec.buttonProps["data-projectclad-order-now-submit"] === undefined) return [];
+        const fee = feeForJob(job);
+        const taxable = (Number(job.subtotal) || 0) + fee;
+        return [
+          {
+            id: job.id,
+            name: jobNameForOrderSummary(job.name, job.orderName),
+            total: orderTotalWithTax(taxable, { pricesIncludeTax: false }),
+            hasDelivery: spec.buttonProps["data-has-delivery"] === "1",
+            siteContactName: job.siteContactName?.trim() || "",
+            siteContactPhone: job.siteContactPhone?.trim() || "",
+          },
+        ];
+      })
+    : [];
+  const orderAllQuotesBlockedReason =
+    quotesReadyToPlace.length > 0
+      ? null
+      : quoteJobs.length === 0
+        ? "No quotes to place."
+        : viewerHasNATag === true && !viewerIsAdmin
+          ? "Quotes go through review first — use Send for review on each order."
+          : "Add a site contact and phone to a quote to place it.";
+
   /** Compact status chip shown in the order tile's top-right summary header. */
   const renderOrderLifecycleHeaderAction = (job: JobView) => {
     const ls = job.orderLifecycleStatus;
@@ -7752,8 +7684,8 @@ export default function ProjectDetailPage() {
       const label = prePlacedOrderHeaderChipLabel(ls);
       if (!label) return null;
       const chipClass =
-        ls === "ready_to_order"
-          ? "project-clad-order-lifecycle-chip project-clad-order-lifecycle-chip--ready"
+        ls === "pending_review"
+          ? "project-clad-order-lifecycle-chip project-clad-order-lifecycle-chip--review"
           : "project-clad-order-lifecycle-chip project-clad-order-lifecycle-chip--quote";
       return <span className={chipClass}>{label}</span>;
     }
@@ -7888,12 +7820,13 @@ export default function ProjectDetailPage() {
     orderNowAccountBlockedMessage,
   ]);
 
-  const inlineStyles = themeStyles?.styles || [];
+  /* Lives beside Edit project in the hero: the Glass Steel header mirrors the theme exactly
+     and has no utility slot. project-main.js finds it by its data attributes. */
   const utilityAddMemberControl = canAdminMembers ? (
     <span className="project-clad-utility-add-member">
       <button
         type="button"
-        className="cc-app-header__topbar-button project-clad-storefront-nav__icon-btn--add-member"
+        className="pc-od-btn pc-od-btn--ghost"
         data-projectclad-add-member-popover-toggle
         aria-expanded="false"
         aria-controls="projectclad-add-member-utility-popover"
@@ -7966,13 +7899,10 @@ export default function ProjectDetailPage() {
 
   return (
     <>
-      <link
-        rel="stylesheet"
-        href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&family=Onest:wght@300;400;500;600;700&display=swap"
-      />
-      {(themeStyles?.urls ?? []).map((href: string) => (
-        <link key={href} rel="stylesheet" href={href} />
-      ))}
+      <link rel="preconnect" href="https://fonts.googleapis.com" />
+      <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
+      <link rel="stylesheet" href={PROJECT_CLAD_GLASS_FONTS_HREF} />
+      <link rel="stylesheet" href={glassStylesHref} />
       <div
         className="project-clad-modal-backdrop project-clad-reject-modal-backdrop"
         data-projectclad-reject-modal
@@ -9481,74 +9411,32 @@ export default function ProjectDetailPage() {
           </div>
         </div>
       </div>
-      {inlineStyles.map((css, index) => (
-        <style key={index} dangerouslySetInnerHTML={{ __html: css }} />
-      ))}
-      <link rel="stylesheet" href={proxyStylesHref} />
       <main
-        className={`project-clad-page project-clad-page--detail project-clad-page--projects project-clad-page--cc-v2 cc-store-neu${backgroundLogoUrl ? " project-clad-page--card-bg-logo" : ""}`}
+        className="project-clad-page project-clad-page--detail project-clad-page--glass"
         data-pc-na-workflow={viewerHasNATag === true ? "1" : "0"}
         data-pc-can-place-shop-orders={viewerCanPlaceShopOrders ? "1" : "0"}
-        style={
-          backgroundLogoUrl
-            ? {
-                ["--project-clad-bg-logo" as string]: `url("${backgroundLogoUrl}")`,
-              }
-            : undefined
-        }
       >
-        {/* Sticky header hit-testing: see project-clad-proxy.css (avoid pointer-events:none on this wrapper — orders shell must receive clicks). */}
-        <header className="project-clad-header project-clad-header--fullbleed">
-          <ProjectCladStorefrontNav
-              logoSrc={logoUrl}
-              logoHref="/"
-              logoAlt="Canadian Cladding"
-              links={storefrontAppNav.links}
-              cartUrl={storefrontAppNav.cartUrl}
-              searchUrl={storefrontAppNav.searchUrl}
-              accountUrl={storefrontAppNav.accountUrl}
-              accountInitial={navAccountInitial}
-              accountFirstName={navAccountFirstName}
-              inAppSearch="orders"
-              inAppSearchQuery={orderListSearchQ}
-              onInAppSearchQueryChange={(query) => {
-                setSearchParams(
-                  (prev) => {
-                    const next = new URLSearchParams(prev);
-                    const t = (query || "").trim();
-                    if (t) next.set("q", t);
-                    else next.delete("q");
-                    return next;
-                  },
-                  { replace: true },
-                );
-              }}
-              htmlTemplateHeader
-              htmlTemplateNavActive="projects"
-              hideTrailingIcons={true}
-              utilityBarExtra={utilityAddMemberControl}
-            />
-          </header>
+        <GlassSteelHeader
+          links={storefrontAppNav.links}
+          currentPath="/apps/project-clad/projects"
+          cartUrl={storefrontAppNav.cartUrl}
+          searchUrl={storefrontAppNav.searchUrl}
+          accountUrl={storefrontAppNav.accountUrl}
+          accountInitial={navAccountInitial}
+        />
         <div className="page-width project-clad-container project-clad-container--full-width" data-projectclad-project-id={project.id}>
           {searchParams.get("scheduleDateError") === "1" ? (
             <div
               role="alert"
-              className="project-clad-card"
-              style={{
-                marginBottom: "1rem",
-                padding: "0.85rem 1rem",
-                borderColor: "#b71c1c",
-                background: "rgba(183, 28, 28, 0.06)",
-              }}
+              className="pc-od-banner pc-od-banner--error"
             >
-              <p style={{ margin: 0, fontSize: "0.92rem", lineHeight: 1.45 }}>
+              <p className="pc-od-banner__text">
                 The <strong>date</strong> cannot be today or tomorrow on the Ottawa (Eastern) calendar. Pick a
                 later date and save again. The time window is not restricted by this rule.
               </p>
               <button
                 type="button"
-                className="project-clad-button project-clad-reject-modal-btn"
-                style={{ marginTop: "0.65rem" }}
+                className="pc-od-btn pc-od-btn--quiet pc-od-btn--sm pc-od-banner__dismiss"
                 data-pc-dismiss-banner="scheduleDateError"
               >
                 Dismiss
@@ -9558,15 +9446,9 @@ export default function ProjectDetailPage() {
           {searchParams.get("projectEditError") ? (
             <div
               role="alert"
-              className="project-clad-card"
-              style={{
-                marginBottom: "1rem",
-                padding: "0.85rem 1rem",
-                borderColor: "#b71c1c",
-                background: "rgba(183, 28, 28, 0.06)",
-              }}
+              className="pc-od-banner pc-od-banner--error"
             >
-              <p style={{ margin: 0, fontSize: "0.92rem", lineHeight: 1.45 }}>
+              <p className="pc-od-banner__text">
                 {searchParams.get("projectEditError") === "address" ? (
                   <>
                     Your project was <strong>not saved</strong>. Delivery needs a complete address
@@ -9582,8 +9464,7 @@ export default function ProjectDetailPage() {
               </p>
               <button
                 type="button"
-                className="project-clad-button project-clad-reject-modal-btn"
-                style={{ marginTop: "0.65rem" }}
+                className="pc-od-btn pc-od-btn--quiet pc-od-btn--sm pc-od-banner__dismiss"
                 data-pc-dismiss-banner="projectEditError"
               >
                 Dismiss
@@ -9599,21 +9480,14 @@ export default function ProjectDetailPage() {
           {searchParams.get("notifyWarning") ? (
             <div
               role="alert"
-              className="project-clad-card"
-              style={{
-                marginBottom: "1rem",
-                padding: "0.85rem 1rem",
-                borderColor: "#b26a00",
-                background: "rgba(178, 106, 0, 0.08)",
-              }}
+              className="pc-od-banner pc-od-banner--warning"
             >
-              <p style={{ margin: 0, fontSize: "0.92rem", lineHeight: 1.45 }}>
+              <p className="pc-od-banner__text">
                 {searchParams.get("notifyWarning")}
               </p>
               <button
                 type="button"
-                className="project-clad-button project-clad-reject-modal-btn"
-                style={{ marginTop: "0.65rem" }}
+                className="pc-od-btn pc-od-btn--quiet pc-od-btn--sm pc-od-banner__dismiss"
                 data-pc-dismiss-banner="notifyWarning"
               >
                 Dismiss
@@ -9628,21 +9502,14 @@ export default function ProjectDetailPage() {
           {searchParams.get("batchDelivered") ? (
             <div
               role="status"
-              className="project-clad-card"
-              style={{
-                marginBottom: "1rem",
-                padding: "0.85rem 1rem",
-                borderColor: "#15803d",
-                background: "rgba(21, 128, 61, 0.08)",
-              }}
+              className="pc-od-banner pc-od-banner--success"
             >
-              <p style={{ margin: 0, fontSize: "0.92rem", lineHeight: 1.45 }}>
+              <p className="pc-od-banner__text">
                 {searchParams.get("batchDelivered")}
               </p>
               <button
                 type="button"
-                className="project-clad-button project-clad-reject-modal-btn"
-                style={{ marginTop: "0.65rem" }}
+                className="pc-od-btn pc-od-btn--quiet pc-od-btn--sm pc-od-banner__dismiss"
                 data-pc-dismiss-banner="batchDelivered"
               >
                 Dismiss
@@ -9652,23 +9519,16 @@ export default function ProjectDetailPage() {
           {searchParams.get("reorderCreated") ? (
             <div
               role="status"
-              className="project-clad-card"
-              style={{
-                marginBottom: "1rem",
-                padding: "0.85rem 1rem",
-                borderColor: "#15803d",
-                background: "rgba(21, 128, 61, 0.08)",
-              }}
+              className="pc-od-banner pc-od-banner--success"
             >
-              <p style={{ margin: 0, fontSize: "0.92rem", lineHeight: 1.45 }}>
+              <p className="pc-od-banner__text">
                 Draft order <strong>{searchParams.get("reorderCreated")}</strong> is
                 open below. Review the lines, then use Order now when you are ready.
                 The delivered order stays as it is.
               </p>
               <button
                 type="button"
-                className="project-clad-button project-clad-reject-modal-btn"
-                style={{ marginTop: "0.65rem" }}
+                className="pc-od-btn pc-od-btn--quiet pc-od-btn--sm pc-od-banner__dismiss"
                 data-pc-dismiss-banner="reorderCreated"
               >
                 Dismiss
@@ -9678,21 +9538,14 @@ export default function ProjectDetailPage() {
           {searchParams.get("reorderError") ? (
             <div
               role="alert"
-              className="project-clad-card"
-              style={{
-                marginBottom: "1rem",
-                padding: "0.85rem 1rem",
-                borderColor: "#b71c1c",
-                background: "rgba(183, 28, 28, 0.06)",
-              }}
+              className="pc-od-banner pc-od-banner--error"
             >
-              <p style={{ margin: 0, fontSize: "0.92rem", lineHeight: 1.45 }}>
+              <p className="pc-od-banner__text">
                 {searchParams.get("reorderError")}
               </p>
               <button
                 type="button"
-                className="project-clad-button project-clad-reject-modal-btn"
-                style={{ marginTop: "0.65rem" }}
+                className="pc-od-btn pc-od-btn--quiet pc-od-btn--sm pc-od-banner__dismiss"
                 data-pc-dismiss-banner="reorderError"
               >
                 Dismiss
@@ -9702,22 +9555,15 @@ export default function ProjectDetailPage() {
           {searchParams.get("pcNewOrderError") === "duplicate" ? (
             <div
               role="alert"
-              className="project-clad-card"
-              style={{
-                marginBottom: "1rem",
-                padding: "0.85rem 1rem",
-                borderColor: "#b71c1c",
-                background: "rgba(183, 28, 28, 0.06)",
-              }}
+              className="pc-od-banner pc-od-banner--error"
             >
-              <p style={{ margin: 0, fontSize: "0.92rem", lineHeight: 1.45 }}>
+              <p className="pc-od-banner__text">
                 An order with that name <strong>already exists</strong>. Pick a different order name
                 in Edit project and save again.
               </p>
               <button
                 type="button"
-                className="project-clad-button project-clad-reject-modal-btn"
-                style={{ marginTop: "0.65rem" }}
+                className="pc-od-btn pc-od-btn--quiet pc-od-btn--sm pc-od-banner__dismiss"
                 data-pc-dismiss-banner="pcNewOrderError"
               >
                 Dismiss
@@ -9727,21 +9573,14 @@ export default function ProjectDetailPage() {
           {searchParams.get("scheduleLocked") === "1" ? (
             <div
               role="alert"
-              className="project-clad-card"
-              style={{
-                marginBottom: "1rem",
-                padding: "0.85rem 1rem",
-                borderColor: "#b71c1c",
-                background: "rgba(183, 28, 28, 0.06)",
-              }}
+              className="pc-od-banner pc-od-banner--error"
             >
-              <p style={{ margin: 0, fontSize: "0.92rem", lineHeight: 1.45 }}>
+              <p className="pc-od-banner__text">
                 The delivery schedule cannot be changed for this order in its current status.
               </p>
               <button
                 type="button"
-                className="project-clad-button project-clad-reject-modal-btn"
-                style={{ marginTop: "0.65rem" }}
+                className="pc-od-btn pc-od-btn--quiet pc-od-btn--sm pc-od-banner__dismiss"
                 data-pc-dismiss-banner="scheduleLocked"
               >
                 Dismiss
@@ -9751,21 +9590,14 @@ export default function ProjectDetailPage() {
           {searchParams.get("scheduleWindowNeedsDate") === "1" ? (
             <div
               role="alert"
-              className="project-clad-card"
-              style={{
-                marginBottom: "1rem",
-                padding: "0.85rem 1rem",
-                borderColor: "#b71c1c",
-                background: "rgba(183, 28, 28, 0.06)",
-              }}
+              className="pc-od-banner pc-od-banner--error"
             >
-              <p style={{ margin: 0, fontSize: "0.92rem", lineHeight: 1.45 }}>
+              <p className="pc-od-banner__text">
                 Choose a <strong>day</strong> before selecting a time.
               </p>
               <button
                 type="button"
-                className="project-clad-button project-clad-reject-modal-btn"
-                style={{ marginTop: "0.65rem" }}
+                className="pc-od-btn pc-od-btn--quiet pc-od-btn--sm pc-od-banner__dismiss"
                 data-pc-dismiss-banner="scheduleWindowNeedsDate"
               >
                 Dismiss
@@ -9775,22 +9607,15 @@ export default function ProjectDetailPage() {
           {searchParams.get("scheduleWindowPastError") === "1" ? (
             <div
               role="alert"
-              className="project-clad-card"
-              style={{
-                marginBottom: "1rem",
-                padding: "0.85rem 1rem",
-                borderColor: "#b71c1c",
-                background: "rgba(183, 28, 28, 0.06)",
-              }}
+              className="pc-od-banner pc-od-banner--error"
             >
-              <p style={{ margin: 0, fontSize: "0.92rem", lineHeight: 1.45 }}>
+              <p className="pc-od-banner__text">
                 That time window has already ended for the selected day (Ottawa time). Pick a later window or
                 another date.
               </p>
               <button
                 type="button"
-                className="project-clad-button project-clad-reject-modal-btn"
-                style={{ marginTop: "0.65rem" }}
+                className="pc-od-btn pc-od-btn--quiet pc-od-btn--sm pc-od-banner__dismiss"
                 data-pc-dismiss-banner="scheduleWindowPastError"
               >
                 Dismiss
@@ -9800,15 +9625,9 @@ export default function ProjectDetailPage() {
           {searchParams.get("statusPhotoRequired") === "1" ? (
             <div
               role="alert"
-              className="project-clad-card"
-              style={{
-                marginBottom: "1rem",
-                padding: "0.85rem 1rem",
-                borderColor: "#b71c1c",
-                background: "rgba(183, 28, 28, 0.06)",
-              }}
+              className="pc-od-banner pc-od-banner--error"
             >
-              <p style={{ margin: 0, fontSize: "0.92rem", lineHeight: 1.45 }}>
+              <p className="pc-od-banner__text">
                 You cannot set status to <strong>delivered</strong> until a
                 fulfillment photo is uploaded.
                 {viewerIsAdmin
@@ -9817,8 +9636,7 @@ export default function ProjectDetailPage() {
               </p>
               <button
                 type="button"
-                className="project-clad-button project-clad-reject-modal-btn"
-                style={{ marginTop: "0.65rem" }}
+                className="pc-od-btn pc-od-btn--quiet pc-od-btn--sm pc-od-banner__dismiss"
                 data-pc-dismiss-banner="statusPhotoRequired"
               >
                 Dismiss
@@ -9828,21 +9646,14 @@ export default function ProjectDetailPage() {
           {searchParams.get("fulfillmentError") ? (
             <div
               role="alert"
-              className="project-clad-card"
-              style={{
-                marginBottom: "1rem",
-                padding: "0.85rem 1rem",
-                borderColor: "#b71c1c",
-                background: "rgba(183, 28, 28, 0.06)",
-              }}
+              className="pc-od-banner pc-od-banner--error"
             >
-              <p style={{ margin: 0, fontSize: "0.92rem", lineHeight: 1.45 }}>
+              <p className="pc-od-banner__text">
                 {searchParams.get("fulfillmentError")}
               </p>
               <button
                 type="button"
-                className="project-clad-button project-clad-reject-modal-btn"
-                style={{ marginTop: "0.65rem" }}
+                className="pc-od-btn pc-od-btn--quiet pc-od-btn--sm pc-od-banner__dismiss"
                 data-pc-dismiss-banner="fulfillmentError"
               >
                 Dismiss
@@ -9855,11 +9666,8 @@ export default function ProjectDetailPage() {
               (r) => !r.approvedAt && !r.jobId && !r.itemId,
             );
             return projectLevelPending ? (
-              <section
-                className="project-clad-card project-clad-warning project-clad-approval-pending"
-                style={{ marginBottom: "1.5rem" }}
-              >
-                <p style={{ margin: "0 0 0.75rem 0" }}>
+              <section className="pc-od-banner pc-od-banner--warning project-clad-approval-pending">
+                <p className="pc-od-banner__text">
                   <strong>Project approval pending</strong> — {project.name}
                 </p>
                 <div className="project-clad-approval-buttons">
@@ -9915,208 +9723,222 @@ export default function ProjectDetailPage() {
             </section>
           )}
 
-          <section className="project-clad-section">
-            <div className="project-clad-card project-clad-orders-shell">
-              <div
-                className="project-clad-orders-page-banner"
-                data-projectclad-project-meta-print-banner
-                role="region"
-                aria-labelledby="project-clad-project-meta-name"
-                aria-describedby="project-clad-delivery-summary"
-              >
-                <nav
-                  className="project-clad-orders-page-crumb"
-                  aria-label="Breadcrumb"
-                >
-                  {/* `data-projectclad-projects-link` is wired to a dedicated
-                      inline-script handler at the bottom of the page so the
-                      navigation works on the storefront app proxy where React
-                      doesn't hydrate AND can't be wedged by upstream
-                      capture-phase interceptors. The plain href + theme SPA
-                      handler is left as a no-JS fallback. */}
+          <section
+            className="project-clad-orders-shell pc-od"
+            aria-labelledby="project-clad-project-meta-name"
+          >
+            {/* Hero (mockups H/I, Nov 2026). `project-clad-orders-page-banner` +
+                `data-projectclad-project-meta-print-banner` are kept for project-main.js. */}
+            <div
+              className="pc-od-hero project-clad-orders-page-banner"
+              data-projectclad-project-meta-print-banner
+            >
+              <div className="pc-od-hero__main">
+                <nav className="pc-od-crumb" aria-label="Breadcrumb">
+                  {/* `data-projectclad-projects-link` is handled by project-projects-link-nav.js
+                      (React does not hydrate on the app proxy); the href is the no-JS fallback. */}
                   <a
                     href={projectsListHref}
+                    className="pc-od-crumb__link"
                     data-projectclad-projects-link
                     data-projectclad-no-transition
                   >
+                    <span className="pc-od-crumb__back" aria-hidden="true">
+                      ‹{" "}
+                    </span>
                     Projects
                   </a>
-                  <span className="project-clad-orders-page-crumb__sep" aria-hidden="true">
+                  <span className="pc-od-crumb__sep" aria-hidden="true">
                     ›
                   </span>
-                  <span className="project-clad-orders-page-crumb__here">
+                  <span className="pc-od-crumb__here" aria-current="page">
                     {project.name}
                   </span>
                 </nav>
-
-                <div className="project-clad-orders-page-header">
-                  <div className="project-clad-orders-page-header__top">
-                    <div className="project-clad-orders-page-name-block">
-                      <h1
-                        id="project-clad-project-meta-name"
-                        className="project-clad-orders-page-name"
-                      >
-                        {project.name}
-                      </h1>
-                      <div className="project-clad-orders-page-name-num">
-                        #{project.poNumber || "—"}
-                      </div>
-                    </div>
-                    <img
-                      className="project-clad-orders-page-print-logo"
-                      src={
-                        CANADIAN_CLADDING_STOREFRONT_LOGO_URL.startsWith("//")
-                          ? `https:${CANADIAN_CLADDING_STOREFRONT_LOGO_URL}`
-                          : CANADIAN_CLADDING_STOREFRONT_LOGO_URL
-                      }
-                      srcSet={buildCanadianCladdingLogoSrcSet(
-                        CANADIAN_CLADDING_STOREFRONT_LOGO_URL,
-                      )}
-                      sizes="160px"
-                      alt="Canadian Cladding"
-                      width={160}
-                      height={48}
-                      decoding="async"
-                    />
-                    {canEdit ? (
-                      <div className="project-clad-orders-page-status-stack">
-                        <button
-                          type="button"
-                          className="project-clad-orders-page-edit-project"
-                          data-projectclad-edit-project-details
-                        >
-                          Edit project
-                        </button>
-                      </div>
-                    ) : null}
-                  </div>
-
-                  <div className="project-clad-orders-page-facts">
-                    <div className="project-clad-orders-page-fact">
-                      <span className="project-clad-orders-page-fact-label">
-                        Company
-                      </span>
-                      <span className="project-clad-orders-page-fact-value">
-                        {project.companyName || "—"}
-                      </span>
-                    </div>
-                    <div className="project-clad-orders-page-fact">
-                      <span className="project-clad-orders-page-fact-label">
-                        Created
-                      </span>
-                      <span className="project-clad-orders-page-fact-value">
-                        {(() => {
-                          const d = new Date(project.createdAt);
-                          const y = d.getFullYear();
-                          const m = String(d.getMonth() + 1).padStart(2, "0");
-                          const day = String(d.getDate()).padStart(2, "0");
-                          return `${y}.${m}.${day}`;
-                        })()}
-                      </span>
-                    </div>
-                    <div className="project-clad-orders-page-fact">
-                      <span className="project-clad-orders-page-fact-label">
-                        Delivery
-                      </span>
-                      <span
-                        className="project-clad-orders-page-fact-value"
-                        id="project-clad-delivery-summary"
-                      >
-                        {project.receiveMode === "pickup"
-                          ? "Store pickup"
-                          : (() => {
-                              const lines = [
-                                project.shipAddress1,
-                                project.shipCity,
-                                project.shipProvince,
-                                project.shipPostal,
-                              ].filter(Boolean);
-                              if (!lines.length) return "—";
-                              return [
-                                ...lines,
-                                project.shipCountry || "Canada",
-                              ].join(", ");
-                            })()}
-                      </span>
-                    </div>
-                    <div className="project-clad-orders-page-fact project-clad-orders-page-fact--price-total">
-                      <span className="project-clad-orders-page-fact-label">
-                        Total
-                      </span>
-                      <span
-                        className="project-clad-orders-page-fact-value"
-                        data-projectclad-price
-                        data-price={projectSubtotalForDisplay.toFixed(2)}
-                      >
-                        {pricingUnlocked
-                          ? formatPrice(projectSubtotalForDisplay)
-                          : "—"}
-                      </span>
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              <div className="project-clad-orders-page-section-bar">
-                <h2 className="project-clad-orders-page-section-title">
-                  Orders{" "}
-                  <span className="project-clad-orders-page-section-meta">
-                    {project.jobs.length} total
-                  </span>
-                </h2>
-                {project.jobs.length > 1 ? (
-                  <div
-                    className="project-clad-orders-page-sort"
-                    role="region"
-                    aria-label="Sort orders"
-                    data-projectclad-orders-sort-cluster
-                  >
-                    <span className="project-clad-orders-page-sort__label">
-                      Sort
-                    </span>
-                    <nav
-                      className="project-clad-orders-page-sort__chips"
-                      aria-label="Sort orders list"
+                <div className="pc-od-hero__title-row">
+                  <h1 id="project-clad-project-meta-name" className="pc-od-hero__title">
+                    {project.name}
+                  </h1>
+                  {canEdit ? (
+                    <button
+                      type="button"
+                      className="pc-od-icon-btn pc-od-hero__edit-icon"
+                      data-projectclad-edit-project-details
+                      aria-label="Edit project"
                     >
-                      {(
-                        [
-                          { key: "recent", label: "Recent" },
-                          { key: "oldest", label: "Oldest" },
-                          { key: "name-asc", label: "Name A–Z" },
-                          { key: "name-desc", label: "Name Z–A" },
-                          { key: "total-desc", label: "Total: High to Low" },
-                          { key: "total-asc", label: "Total: Low to High" },
-                          { key: "status", label: "Status" },
-                        ] as const
-                      ).map(({ key, label }) => (
-                        <button
-                          key={key}
-                          type="button"
-                          data-pc-orders-sort={key}
-                          className={`project-clad-orders-page-sort__chip${key === "recent" ? " is-active" : ""}`}
-                          data-projectclad-no-transition
-                        >
-                          {label}
-                        </button>
-                      ))}
-                    </nav>
-                  </div>
+                      <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                        <path d="M4 20h4L19 9l-4-4L4 16z" />
+                      </svg>
+                    </button>
+                  ) : null}
+                </div>
+                {/* Set in Edit project; nothing shows until there is one. */}
+                {project.poNumber ? (
+                  <p className="pc-od-hero__num">#{project.poNumber}</p>
                 ) : null}
+                <p className="pc-od-hero__sub">
+                  {[project.companyName, `Created ${formatProjectCreatedYmd(project.createdAt)}`]
+                    .filter(Boolean)
+                    .join(" · ")}
+                </p>
               </div>
+              {canEdit || utilityAddMemberControl ? (
+                <div className="pc-od-hero__actions">
+                  {utilityAddMemberControl}
+                  {canEdit ? (
+                    <>
+                      <button
+                        type="button"
+                        className="pc-od-btn pc-od-btn--ghost pc-od-hero__edit"
+                        data-projectclad-edit-project-details
+                      >
+                        Edit project
+                      </button>
+                      {/* Opens Edit project at its New order section (inline script below). */}
+                      <button
+                        type="button"
+                        className="pc-od-btn pc-od-btn--brand"
+                        data-pc-new-order-open
+                      >
+                        + New order
+                      </button>
+                    </>
+                  ) : null}
+                </div>
+              ) : null}
+            </div>
+
+            <dl className="pc-od-facts">
+              <div className="pc-od-facts__cell pc-od-facts__cell--company">
+                <dt>Company</dt>
+                <dd>{project.companyName || "—"}</dd>
+              </div>
+              <div className="pc-od-facts__cell pc-od-facts__cell--created">
+                <dt>Created</dt>
+                <dd>{formatProjectCreatedYmd(project.createdAt)}</dd>
+              </div>
+              <div className="pc-od-facts__cell">
+                <dt>Delivery</dt>
+                <dd id="project-clad-delivery-summary">
+                  {project.receiveMode === "pickup"
+                    ? "Store pickup"
+                    : (() => {
+                        const lines = [
+                          project.shipAddress1,
+                          project.shipCity,
+                          project.shipProvince,
+                          project.shipPostal,
+                        ].filter(Boolean);
+                        if (!lines.length) return "—";
+                        return [...lines, project.shipCountry || "Canada"].join(", ");
+                      })()}
+                </dd>
+              </div>
+              <div className="pc-od-facts__cell">
+                <dt>Project total</dt>
+                <dd data-projectclad-price data-price={projectTotals.total.toFixed(2)}>
+                  {pricingUnlocked ? formatPrice(projectTotals.total) : "—"}
+                </dd>
+              </div>
+            </dl>
+
+            {/* Toolbar: project-orders-sort.js drives search, the status filter and sort in the
+                browser (React does not hydrate here). `?q=` pre-fills the search. */}
+            <div
+              className="pc-od-toolbar"
+              data-projectclad-orders-sort-cluster
+              role="region"
+              aria-label="Find orders"
+            >
+              <h2 className="pc-od-toolbar__title">
+                Orders{" "}
+                <span className="pc-od-toolbar__count" data-pc-orders-count>
+                  {project.jobs.length}
+                </span>
+              </h2>
+              {project.jobs.length > 1 ? (
+                <>
+                  <label className="pc-od-search">
+                    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth={2} aria-hidden="true">
+                      <circle cx="11" cy="11" r="7" />
+                      <path d="M21 21l-4.3-4.3" />
+                    </svg>
+                    <span className="project-clad-sr-only">Search orders</span>
+                    <input
+                      type="search"
+                      className="pc-od-search__input"
+                      placeholder="Search orders or parts"
+                      defaultValue={orderListSearchQ}
+                      autoComplete="off"
+                      data-pc-orders-search
+                    />
+                  </label>
+                  <div className="pc-od-seg" role="group" aria-label="Filter by status">
+                    {(
+                      [
+                        { key: "all", label: "All" },
+                        { key: "quote", label: "Quotes" },
+                        { key: "ordered", label: "Ordered" },
+                      ] as const
+                    ).map(({ key, label }) => (
+                      <button
+                        key={key}
+                        type="button"
+                        className={`pc-od-seg__btn${key === "all" ? " is-active" : ""}`}
+                        data-pc-orders-status={key}
+                        aria-pressed={key === "all" ? "true" : "false"}
+                        data-projectclad-no-transition
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                  <label className="pc-od-sort">
+                    <span className="pc-od-sort__label">Sort:</span>
+                    <select
+                      className="pc-od-sort__select"
+                      data-pc-orders-sort-select
+                      defaultValue="recent"
+                    >
+                      <option value="recent">Recent</option>
+                      <option value="oldest">Oldest</option>
+                      <option value="name-asc">Name A–Z</option>
+                      <option value="name-desc">Name Z–A</option>
+                      <option value="total-desc">Total: high to low</option>
+                      <option value="total-asc">Total: low to high</option>
+                      <option value="status">Status</option>
+                    </select>
+                    <svg className="pc-od-sort__chev" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth={2} aria-hidden="true">
+                      <path d="M6 9l6 6 6-6" />
+                    </svg>
+                  </label>
+                </>
+              ) : null}
+            </div>
               {variantLookupError && (
-                <p className="project-clad-muted">{variantLookupError}</p>
+                <p className="pc-od-notice">{variantLookupError}</p>
               )}
               {project.jobs.length === 0 ? (
-                <p className="project-clad-muted">No orders saved yet.</p>
-              ) : visibleJobs.length === 0 ? (
-                <p className="project-clad-muted">
-                  No orders match &ldquo;{orderListSearchQ}&rdquo;. Adjust the search or clear it from
-                  the header.
-                </p>
+                <div className="pc-od-empty">
+                  <p className="pc-od-empty__title">No orders yet</p>
+                  <p className="project-clad-muted">
+                    Add products from the shop or the custom part builder and save them to this
+                    project{canEdit ? ", or start an empty order with + New order" : ""}.
+                  </p>
+                </div>
               ) : (
+                <>
+                <p
+                  className="pc-od-empty pc-od-empty--filtered"
+                  data-pc-orders-empty
+                  role="status"
+                  hidden={searchMatchedJobCount > 0}
+                >
+                  No orders match these filters.
+                </p>
                 <div
                   id="project-clad-orders-font-scope"
-                  className="project-clad-grid project-clad-orders-shell__list"
+                  className="project-clad-orders-shell__list pc-od-list"
                 >
                   <span
                     data-projectclad-server-build="unit-price-edit-v1"
@@ -10124,13 +9946,6 @@ export default function ProjectDetailPage() {
                     aria-hidden="true"
                   />
                   {visibleJobs.map((job) => {
-                    const workOrderShellClass =
-                      getJobApprovalInfo(job.id) &&
-                      job.workOrderStatus !== "complete"
-                        ? job.workOrderStatus === "in_progress"
-                          ? "project-clad-work-order--in_progress"
-                          : "project-clad-work-order--unread"
-                        : "";
                     const totalQty = job.items.reduce((sum, item) => sum + item.quantity, 0);
                     const resolvedJobDelivery = resolveJobDelivery(
                       job,
@@ -10416,6 +10231,9 @@ export default function ProjectDetailPage() {
                     data-pc-order-name={(job.name || "").toLowerCase()}
                     data-pc-order-subtotal={Number(job.subtotal) || 0}
                     data-pc-order-status-rank={statusRankForSort(job)}
+                    data-pc-order-status={orderStatusBucket(job)}
+                    data-pc-order-search={orderSearchHaystack(job)}
+                    hidden={!jobMatchesOrderSearch(job, orderListSearchQ)}
                   >
                   <details
                     id={`job-${job.id}`}
@@ -10478,7 +10296,7 @@ export default function ProjectDetailPage() {
                       }),
                     )}
                     data-job-id={job.id}
-                    open={selectedJobId === job.id}
+                    open={initiallyOpenJobId === job.id}
                     className={
                       [
                         "project-clad-order-row",
@@ -10488,151 +10306,104 @@ export default function ProjectDetailPage() {
                           (!hideAddToCart &&
                             getApprovalStatus(job.id, "") === "awaiting")) &&
                           "project-clad-approval-pending",
-                        workOrderShellClass,
                       ]
                         .filter(Boolean)
                         .join(" ")
                     }
                   >
-                    <summary className="project-clad-summary">
-                      <div className="project-clad-summary-row project-clad-order-summary-head-row">
-                        <div className="project-clad-order-summary-padded">
-                          <div className="project-clad-order-summary-name-block">
-                            <h3 className="project-clad-title project-clad-order-summary-name">
-                              {jobSummaryDisplayName}
-                            </h3>
-                            {/* Screen: `#1174 · 2026.05.07` under the title.
-                                Print: same row as the title, fact-style columns
-                                (label over value) matching Company / Created. */}
-                            <div className="project-clad-order-summary-id-row">
-                              {job.orderNumber != null ? (
-                                <>
-                                  <div className="project-clad-order-summary-meta-fact project-clad-order-summary-meta-fact--order-no">
-                                    <span className="project-clad-order-summary-meta-fact__label">
-                                      Order number
-                                    </span>
-                                    <span className="project-clad-orders-page-name-num project-clad-order-summary-order-no project-clad-order-summary-meta-fact__value">
-                                      #{job.orderNumber}
-                                    </span>
-                                  </div>
-                                  <span
-                                    aria-hidden="true"
-                                    className="project-clad-order-summary-id-row__sep"
-                                  >
-                                    ·
-                                  </span>
-                                </>
-                              ) : null}
-                              <div className="project-clad-order-summary-meta-fact project-clad-order-summary-meta-fact--date">
-                                <span className="project-clad-order-summary-meta-fact__label">
-                                  Date ordered
-                                </span>
-                                <time
-                                  className="project-clad-order-created-date project-clad-order-summary-id-row__date project-clad-order-summary-meta-fact__value"
-                                  dateTime={job.createdAt}
-                                >
-                                  {formatJobCreatedMmDdYyyy(job.createdAt)}
-                                </time>
-                              </div>
-                            </div>
-                          </div>
-                          {canExportOrderCsv ? (
-                            <div className="project-clad-order-summary-title-meta">
-                              <a
-                                className="project-clad-order-export-csv"
-                                href={`/apps/project-clad/api/export-csv?jobId=${encodeURIComponent(job.id)}`}
-                                data-projectclad-export-order-csv
-                                data-job-id={job.id}
-                                title="Export CSV"
-                                aria-label="Export CSV"
-                                download
-                              >
-                                <svg
-                                  className="project-clad-order-export-csv__icon"
-                                  viewBox="0 0 24 24"
-                                  fill="none"
-                                  stroke="currentColor"
-                                  strokeWidth={2}
-                                  strokeLinecap="round"
-                                  strokeLinejoin="round"
-                                  aria-hidden="true"
-                                >
-                                  <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
-                                  <polyline points="14 2 14 8 20 8" />
-                                  <line x1="8" y1="13" x2="16" y2="13" />
-                                  <line x1="8" y1="17" x2="13" y2="17" />
-                                </svg>
-                              </a>
-                            </div>
-                          ) : null}
-                          <div className="project-clad-job-name-field project-clad-job-edit-field">
-                            <label
-                              className="project-clad-job-edit-label"
-                              style={JOB_EDIT_ORDER_LABEL_STYLE}
-                              htmlFor={`projectclad-job-name-${job.id}`}
-                            >
-                              Order name
-                            </label>
-                            <input
-                              id={`projectclad-job-name-${job.id}`}
-                              type="text"
-                              defaultValue={jobSummaryDisplayName}
-                              data-projectclad-job-name-input
-                              data-job-id={job.id}
-                              data-original-job-name={jobSummaryDisplayName}
-                              placeholder="Order name"
-                              aria-label="Order name"
-                              className="project-clad-job-name-input project-clad-job-edit-input"
-                              style={JOB_EDIT_ORDER_INPUT_STYLE}
-                            />
-                          </div>
-                          {/*
-                           * The PURCHASE ORDER # input lives inline inside OrderFinancePanel
-                           * (Contact & Delivery → Purchase Order # row), matching the Site
-                           * Contact pattern. The save-order-edit handler queries
-                           * `[data-projectclad-purchase-order-input]` within the entire
-                           * <details> block, so the inline panel input is the single source
-                           * of truth — no header-mode duplicate needed.
-                           */}
-                        </div>
-                        <div className="project-clad-order-summary-head-end">
-                          {/*
-                           * Lifecycle chip / "Order again" button comes FIRST
-                           * (left side of the cluster) so the status reads
-                           * before the dollar amount: e.g. `DELIVERED
-                           * SUBTOTAL: $1.00`. Mirrors how a receipt headline
-                           * leads with state, then settles into the number.
-                           */}
-                          <div className="project-clad-order-summary-lifecycle-cluster">
-                            {renderOrderLifecycleHeaderAction(job)}
-                          </div>
-                          <div className="project-clad-order-summary-head-row__subtotal">
-                            <span className="project-clad-muted">Subtotal: </span>
-                            {pricingUnlocked ? (
-                              <span
-                                className="project-clad-order-summary-qty__sub-amount"
-                                data-projectclad-price
-                                data-price={job.subtotal.toFixed(2)}
-                              >
-                                {formatPrice(job.subtotal.toFixed(2))}
+                    <summary className="project-clad-summary pc-od-order__head">
+                      <div className="pc-od-order__id">
+                        <h3 className="pc-od-order__name project-clad-order-summary-name">
+                          {jobSummaryDisplayName}
+                        </h3>
+                        <p className="pc-od-order__meta">
+                          {job.orderNumber != null ? (
+                            <>
+                              <span className="project-clad-order-summary-order-no">
+                                #{job.orderNumber}
                               </span>
-                            ) : (
-                              <button
-                                type="button"
-                                className="project-clad-hidden-link"
-                                data-projectclad-show-price
-                              >
-                                Hidden
-                              </button>
-                            )}
-                          </div>
+                              {" · "}
+                            </>
+                          ) : null}
+                          <time className="project-clad-order-created-date" dateTime={job.createdAt}>
+                            {formatProjectCreatedYmd(job.createdAt)}
+                          </time>
+                          {" · "}
+                          {job.items.length} {job.items.length === 1 ? "part" : "parts"}
+                        </p>
+                        {/* Shown only in Edit order mode (details.project-clad-edit-mode). The
+                            save-order-edit handler reads it from inside the <details>. */}
+                        <div className="project-clad-job-name-field project-clad-job-edit-field">
+                          <label
+                            className="project-clad-job-edit-label"
+                            htmlFor={`projectclad-job-name-${job.id}`}
+                          >
+                            Order name
+                          </label>
+                          <input
+                            id={`projectclad-job-name-${job.id}`}
+                            type="text"
+                            defaultValue={jobSummaryDisplayName}
+                            data-projectclad-job-name-input
+                            data-job-id={job.id}
+                            data-original-job-name={jobSummaryDisplayName}
+                            placeholder="Order name"
+                            aria-label="Order name"
+                            className="project-clad-job-name-input project-clad-job-edit-input pc-od-input"
+                          />
                         </div>
                       </div>
+                      <div className="pc-od-order__status project-clad-order-summary-lifecycle-cluster">
+                        {renderOrderLifecycleHeaderAction(job)}
+                      </div>
+                      <div className="pc-od-order__sub">
+                        <span className="pc-od-order__sub-label">Subtotal</span>
+                        {pricingUnlocked ? (
+                          <span
+                            className="pc-od-order__sub-amount"
+                            data-projectclad-price
+                            data-price={job.subtotal.toFixed(2)}
+                          >
+                            {formatPrice(job.subtotal.toFixed(2))}
+                          </span>
+                        ) : (
+                          <button
+                            type="button"
+                            className="project-clad-hidden-link pc-od-order__sub-amount"
+                            data-projectclad-show-price
+                          >
+                            Hidden
+                          </button>
+                        )}
+                      </div>
+                      {canExportOrderCsv ? (
+                        <a
+                          className="pc-od-icon-btn pc-od-order__csv project-clad-order-export-csv"
+                          href={`/apps/project-clad/api/export-csv?jobId=${encodeURIComponent(job.id)}`}
+                          data-projectclad-export-order-csv
+                          data-job-id={job.id}
+                          title="Export CSV"
+                          aria-label="Export CSV"
+                          download
+                        >
+                          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+                            <polyline points="14 2 14 8 20 8" />
+                            <line x1="8" y1="13" x2="16" y2="13" />
+                            <line x1="8" y1="17" x2="13" y2="17" />
+                          </svg>
+                        </a>
+                      ) : null}
+                      <span className="pc-od-order__chev" aria-hidden="true">
+                        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
+                          <path d="M6 9l6 6 6-6" />
+                        </svg>
+                      </span>
                     </summary>
-                    <div className="project-clad-stack" style={{ position: "relative" }}>
+                    <div className="pc-od-order__body">
                       {job.items.length === 0 ? (
                         <div className="project-clad-order-empty-with-totals">
-                          <p className="project-clad-muted" style={{ marginBottom: "0.75rem" }}>
+                          <p className="project-clad-muted pc-od-order__empty-note">
                             No items saved. Add products from the{" "}
                             <a
                               href={browseHref.shopUrl}
@@ -10726,12 +10497,6 @@ export default function ProjectDetailPage() {
                                       <div className="project-clad-order-line-tile__col project-clad-order-line-tile__col--thumb">
                                         <div className="project-clad-order-line-body">
                                           <div className="project-clad-order-line-tile__row">
-                                            <span
-                                              className="project-clad-order-line-num"
-                                              aria-label={`Line ${item.sortOrder}`}
-                                            >
-                                              {item.sortOrder}
-                                            </span>
                                             <OrderLineThumbMedia item={item} />
                                           </div>
                                         </div>
@@ -10747,6 +10512,13 @@ export default function ProjectDetailPage() {
                                             item.properties,
                                             item.quantity,
                                             item.displayName,
+                                            /* Editable quote: saving the edited part back to
+                                               this order replaces this line (api/save-job). */
+                                            canEdit &&
+                                              !job.isLocked &&
+                                              isPrePlacedOrderLifecycle(job.orderLifecycleStatus)
+                                              ? { itemId: item.id, orderName: jobSummaryDisplayName }
+                                              : null,
                                           )}
                                           reorderOpen={
                                             canEdit &&
@@ -10768,21 +10540,42 @@ export default function ProjectDetailPage() {
                                         className="project-clad-order-line-tile__col project-clad-order-line-tile__col--qty project-clad-table-right"
                                         data-projectclad-order-line-qty-col
                                       >
-                                        <span className="project-clad-normal-view project-clad-order-card-qty-wrap">
-                                          <span className="project-clad-order-card-qty-label">QTY:</span>
-                                          <span className="project-clad-order-card-qty">{item.quantity}</span>
+                                        <span className="project-clad-normal-view pc-od-qty">
+                                          <span className="pc-od-qty__label">Qty</span>
+                                          <span className="pc-od-qty__value">{item.quantity}</span>
                                         </span>
-                                        <span className="project-clad-edit-view" style={{ display: "none" }}>
+                                        {/* Stepper buttons are wired in project-orders-sort.js: they
+                                            change the input and fire `input`, so the editor's own
+                                            listeners see it exactly like typing. */}
+                                        <span className="project-clad-edit-view pc-od-stepper">
+                                          <button
+                                            type="button"
+                                            className="pc-od-stepper__btn"
+                                            data-pc-qty-step="-1"
+                                            aria-label={`Decrease quantity of ${item.displayName}`}
+                                          >
+                                            −
+                                          </button>
                                           <input
                                             type="number"
                                             min={0}
+                                            inputMode="numeric"
                                             defaultValue={item.quantity}
                                             data-original-qty={String(item.quantity)}
                                             data-projectclad-qty-input
                                             data-item-id={item.id}
                                             data-job-id={job.id}
-                                            style={{ width: "4rem", padding: "0.25rem 0.5rem", fontSize: "16px" }}
+                                            className="pc-od-stepper__input"
+                                            aria-label={`Quantity of ${item.displayName}`}
                                           />
+                                          <button
+                                            type="button"
+                                            className="pc-od-stepper__btn"
+                                            data-pc-qty-step="1"
+                                            aria-label={`Increase quantity of ${item.displayName}`}
+                                          >
+                                            +
+                                          </button>
                                         </span>
                                       </div>
                                       <div
@@ -10799,34 +10592,18 @@ export default function ProjectDetailPage() {
                                             Hidden
                                           </button>
                                         ) : (
-                                          <div className="project-clad-order-card-price-stack project-clad-normal-view">
-                                            <div className="project-clad-order-card-price-unit-block">
-                                              <span
-                                                className="project-clad-order-card-price-unit-label"
-                                                aria-hidden="true"
-                                              >
-                                                Unit cost
-                                              </span>
-                                              <span className="project-clad-order-card-price-unit">
-                                                {formatPrice(item.priceSnapshot)}
-                                              </span>
-                                              <span className="project-clad-order-card-price-each">
-                                                per unit
-                                              </span>
-                                            </div>
-                                            <div className="project-clad-order-card-price-line">
-                                              <span className="project-clad-order-card-price-total-label">
-                                                Total
-                                              </span>{" "}
-                                              <strong>{formatPrice(lineTotalDisplay)}</strong>
-                                            </div>
+                                          <div className="project-clad-normal-view pc-od-price">
+                                            <span className="project-clad-sr-only">Line total </span>
+                                            <span className="pc-od-price__total">
+                                              {formatPrice(lineTotalDisplay)}
+                                            </span>
+                                            <span className="pc-od-price__unit">
+                                              {formatPrice(item.priceSnapshot)} / unit
+                                            </span>
                                           </div>
                                         )}
                                         {canEdit && !job.isLocked ? (
-                                          <span
-                                            className="project-clad-edit-view"
-                                            style={{ display: "none" }}
-                                          >
+                                          <span className="project-clad-edit-view pc-od-price-edit">
                                             {pricingUnlocked ? (
                                               canEditLineUnitPrices ? (
                                                 <>
@@ -10849,7 +10626,7 @@ export default function ProjectDetailPage() {
                                                     data-projectclad-unit-price-input
                                                     data-item-id={item.id}
                                                     data-job-id={job.id}
-                                                    className="project-clad-unit-price-input"
+                                                    className="project-clad-unit-price-input pc-od-input"
                                                     aria-label={`Unit price for ${item.displayName}`}
                                                   />
                                                 </>
@@ -10861,16 +10638,7 @@ export default function ProjectDetailPage() {
                                                 null
                                               )
                                             ) : (
-                                              <span
-                                                className="project-clad-muted"
-                                                style={{
-                                                  fontSize: "0.82rem",
-                                                  lineHeight: 1.35,
-                                                  textAlign: "right",
-                                                  display: "inline-block",
-                                                  maxWidth: "10rem",
-                                                }}
-                                              >
+                                              <span className="project-clad-muted pc-od-price-edit__note">
                                                 Unlock prices (Show price) to edit this amount.
                                               </span>
                                             )}
@@ -10881,17 +10649,11 @@ export default function ProjectDetailPage() {
                                         <div className="project-clad-order-line-tile__col project-clad-order-line-tile__col--actions project-clad-table-right">
                                           <div className="project-clad-stack">
                                             <div className="project-clad-normal-view" data-projectclad-item-actions />
-                                            <div className="project-clad-edit-view" style={{ display: "none" }} data-projectclad-item-actions>
-                                              <div
-                                                style={{
-                                                  display: "flex",
-                                                  gap: "0.5rem",
-                                                  marginBottom: "0.5rem",
-                                                }}
-                                              >
+                                            <div className="project-clad-edit-view pc-od-line-actions" data-projectclad-item-actions>
+                                              <div className="pc-od-line-actions__move">
                                                 <button
                                                   type="button"
-                                                  className="project-clad-button"
+                                                  className="pc-od-btn pc-od-btn--quiet pc-od-btn--sm"
                                                   data-projectclad-item-move
                                                   data-direction="up"
                                                   data-item-id={item.id}
@@ -10902,7 +10664,7 @@ export default function ProjectDetailPage() {
                                                 </button>
                                                 <button
                                                   type="button"
-                                                  className="project-clad-button"
+                                                  className="pc-od-btn pc-od-btn--quiet pc-od-btn--sm"
                                                   data-projectclad-item-move
                                                   data-direction="down"
                                                   data-item-id={item.id}
@@ -10915,12 +10677,12 @@ export default function ProjectDetailPage() {
                                               <Form
                                                 method="post"
                                                 action={`/apps/project-clad/project?id=${project.id}`}
-                                                style={{ display: "inline" }}
+                                                className="pc-od-line-actions__remove"
                                                 data-projectclad-confirm="Are you sure you want to remove this item?"
                                               >
                                                 <input type="hidden" name="intent" value="delete-item" />
                                                 <input type="hidden" name="itemId" value={item.id} />
-                                                <button type="submit" className="project-clad-button">
+                                                <button type="submit" className="pc-od-btn pc-od-btn--danger pc-od-btn--sm">
                                                   Remove
                                                 </button>
                                               </Form>
@@ -10928,11 +10690,47 @@ export default function ProjectDetailPage() {
                                           </div>
                                         </div>
                                       ) : null}
-                                      <OrderLineUnknownVariantNotice item={item} />
                                     </div>
-                                    <OrderLineNoteBox
-                                      notes={collectOrderLineNotes(item.properties)}
-                                    />
+                                    {/* The note slot beside the details: the line's note(s) and the
+                                        unknown-variant notice, stacked. */}
+                                    {(() => {
+                                      const lineNotes = collectOrderLineNotes(item.properties);
+                                      const unknownVariant = item.variantDisplaySource === "unknown";
+                                      if (!lineNotes.length && !unknownVariant) return null;
+                                      return (
+                                        <div
+                                          className={[
+                                            "project-clad-order-line-notes",
+                                            lineNotes.length
+                                              ? "project-clad-order-line-notes--has-note"
+                                              : "",
+                                          ]
+                                            .filter(Boolean)
+                                            .join(" ")}
+                                        >
+                                          <OrderLineNoteBox notes={lineNotes} />
+                                          <OrderLineUnknownVariantNotice item={item} />
+                                        </div>
+                                      );
+                                    })()}
+                                    {/* Edit order mode only: replaces the note box. Sent as
+                                        `itemUpdates[].note` by project-main.js when changed. */}
+                                    {showLineActions ? (
+                                      <label className="project-clad-edit-view pc-od-note-edit">
+                                        <span className="pc-od-note-edit__label">Note</span>
+                                        <textarea
+                                          id={`projectclad-line-note-${item.id}`}
+                                          rows={3}
+                                          maxLength={5000}
+                                          defaultValue={orderLineNoteEditText(item.properties)}
+                                          placeholder="Add a note for this part"
+                                          data-projectclad-line-note-input
+                                          data-item-id={item.id}
+                                          data-job-id={job.id}
+                                          className="pc-od-input pc-od-textarea pc-od-note-edit__input"
+                                        />
+                                      </label>
+                                    ) : null}
                                   </div>
                                 </td>
                               </tr>
@@ -10980,10 +10778,9 @@ export default function ProjectDetailPage() {
                       )}
                     {job.paidAt && job.receiptSnapshot ? (
                       <div
-                        className="project-clad-card project-clad-receipt"
-                        style={{ marginTop: "1rem" }}
+                        className="project-clad-receipt pc-od-receipt"
                       >
-                        <h4 className="project-clad-title" style={{ marginTop: 0 }}>
+                        <h4 className="pc-od-label">
                           Receipt
                         </h4>
                         {(() => {
@@ -11014,7 +10811,7 @@ export default function ProjectDetailPage() {
                             );
                           }
                           return (
-                            <table className="project-clad-table">
+                            <table className="pc-od-receipt__table">
                               <thead>
                                 <tr>
                                   <th>Item</th>
@@ -11079,7 +10876,7 @@ export default function ProjectDetailPage() {
                       </div>
                     ) : null}
                     {!hideAddToCart && isJobPendingStaffApproval(job) && (
-                      <div className="project-clad-approval-buttons" style={{ marginTop: "1rem", paddingTop: "1rem", borderTop: "1px solid #000" }}>
+                      <div className="project-clad-approval-buttons pc-od-order__approval">
                         <form
                           method="get"
                           action="/apps/project-clad/api/project-actions"
@@ -11125,35 +10922,18 @@ export default function ProjectDetailPage() {
                       const showLineItemEditPanel = !awaiting || viewerCanFulfill;
                       return (
                     <div
-                      className="project-clad-actions project-clad-order-actions"
+                      className="project-clad-order-actions pc-od-order__edit-actions"
                       data-projectclad-order-section
                       data-job-id={job.id}
-                      style={{
-                        flexDirection: "column",
-                        alignItems: "stretch",
-                        gap: "0.75rem",
-                      }}
                     >
                       {showLineItemEditPanel ? (
-                      <div
-                        className="project-clad-edit-view project-clad-order-edit-panel"
-                        style={{
-                          display: "none",
-                          flexDirection: "column",
-                          gap: "1rem",
-                          alignItems: "stretch",
-                          width: "100%",
-                        }}
-                      >
+                      <div className="project-clad-edit-view project-clad-order-edit-panel pc-od-edit-panel">
                         {canEdit || viewerCanFulfill ? (
-                          <div
-                            className="project-clad-actions"
-                            style={{ flexWrap: "wrap", gap: "0.75rem", paddingTop: "0.25rem" }}
-                          >
+                          <div className="pc-od-edit-panel__row">
                             {canEdit && !job.isLocked ? (
                               <button
                                 type="button"
-                                className="project-clad-button"
+                                className="pc-od-btn pc-od-btn--danger"
                                 data-projectclad-delete-order-btn
                                 data-job-id={job.id}
                               >
@@ -11164,7 +10944,7 @@ export default function ProjectDetailPage() {
                                 save-order-edit request carries differs from what was rendered. */}
                             <button
                               type="button"
-                              className="project-clad-button"
+                              className="pc-od-btn pc-od-btn--ghost"
                               data-projectclad-edit-order
                               data-projectclad-edit-order-exit
                               data-job-id={job.id}
@@ -11188,217 +10968,330 @@ export default function ProjectDetailPage() {
                 );
                   })}
                 </div>
+                </>
               )}
-              <div
-                id="project-clad-comments"
-                className="project-clad-cc-v2-bottom-grid"
-                role="region"
-                aria-label="Comments, activity, and project totals"
-              >
-                <div
-                  className="project-clad-cc-v2-tile project-clad-cc-v2-tile--comments"
-                  aria-labelledby="project-clad-cc-v2-comments-label"
+              {/* Bottom: Project total + Activity (comments and events in one timeline).
+                  Totals come first in the DOM so they lead on narrow screens; on desktop the
+                  grid puts the timeline left (2/3) and the sticky totals right (1/3). Comment
+                  posting, the group toggles and the project actions run in
+                  project-orders-sort.js (React does not hydrate on the app proxy). */}
+              <div className="pc-od-bottom" id="project-clad-comments">
+                <aside
+                  className="pc-od-totals"
+                  aria-labelledby="pc-od-totals-title"
                 >
-                  <p id="project-clad-cc-v2-comments-label" className="project-clad-cc-v2-tile__label">
-                    Comments
+                  <h2 id="pc-od-totals-title" className="pc-od-label">
+                    Project total
+                  </h2>
+
+                  {projectTotals.buckets.length > 0 ? (
+                    <dl className="pc-od-totals__buckets">
+                      {projectTotals.buckets.map((bucket) => (
+                        <div
+                          key={bucket.key}
+                          className={`pc-od-totals__bucket pc-od-totals__bucket--${bucket.key}`}
+                        >
+                          <dt>
+                            <span className="pc-od-totals__dot" aria-hidden="true" />
+                            {bucket.label}
+                            <span className="pc-od-totals__count">
+                              {bucket.count} {bucket.count === 1 ? "order" : "orders"}
+                            </span>
+                          </dt>
+                          <dd>{pricingUnlocked ? formatPrice(bucket.subtotal) : "—"}</dd>
+                        </div>
+                      ))}
+                    </dl>
+                  ) : (
+                    <p className="project-clad-muted">No orders yet.</p>
+                  )}
+
+                  <dl className="pc-od-totals__money">
+                    <div className="pc-od-totals__row">
+                      <dt>Subtotal</dt>
+                      <dd data-projectclad-price data-price={projectTotals.subtotal.toFixed(2)}>
+                        {pricingUnlocked ? formatPrice(projectTotals.subtotal) : "—"}
+                      </dd>
+                    </div>
+                    <div className="pc-od-totals__row">
+                      <dt>Delivery</dt>
+                      <dd data-projectclad-price data-price={projectTotals.delivery.toFixed(2)}>
+                        {pricingUnlocked ? formatPrice(projectTotals.delivery) : "—"}
+                      </dd>
+                    </div>
+                    <div className="pc-od-totals__row">
+                      <dt>HST ({Math.round(ORDER_DISPLAY_TAX_RATE * 100)}%)</dt>
+                      <dd data-projectclad-price data-price={projectTotals.tax.toFixed(2)}>
+                        {pricingUnlocked ? formatPrice(projectTotals.tax) : "—"}
+                      </dd>
+                    </div>
+                    <div className="pc-od-totals__row pc-od-totals__row--total">
+                      <dt>
+                        Total <span className="pc-od-totals__currency">CAD</span>
+                      </dt>
+                      <dd data-projectclad-price data-price={projectTotals.total.toFixed(2)}>
+                        {pricingUnlocked ? (
+                          formatPrice(projectTotals.total)
+                        ) : (
+                          <button
+                            type="button"
+                            className="project-clad-hidden-link"
+                            data-projectclad-show-price
+                          >
+                            Hidden
+                          </button>
+                        )}
+                      </dd>
+                    </div>
+                  </dl>
+                  <p className="pc-od-totals__note">
+                    Placed orders only ({projectTotals.placedCount}).
+                    {projectTotals.buckets.some((b) => b.key === "quoted")
+                      ? " Quotes are listed above but not included."
+                      : ""}
                   </p>
+
+                  <div className="pc-od-totals__actions">
+                    {canEdit ? (
+                      <div className="pc-od-totals__action">
+                        <button
+                          type="button"
+                          className="pc-od-btn pc-od-btn--brand"
+                          data-pc-order-all-quotes
+                          data-pc-orders={JSON.stringify(
+                            quotesReadyToPlace.map((q) => ({
+                              id: q.id,
+                              name: q.name,
+                              total: formatPrice(q.total),
+                              totalValue: q.total,
+                              hasDelivery: q.hasDelivery,
+                              siteContactName: q.siteContactName,
+                              siteContactPhone: q.siteContactPhone,
+                            })),
+                          )}
+                          disabled={quotesReadyToPlace.length === 0}
+                          aria-describedby={
+                            orderAllQuotesBlockedReason ? "pc-od-order-all-reason" : undefined
+                          }
+                        >
+                          {quotesReadyToPlace.length > 1
+                            ? `Order all quotes (${quotesReadyToPlace.length})`
+                            : "Order all quotes"}
+                        </button>
+                        {orderAllQuotesBlockedReason ? (
+                          <p id="pc-od-order-all-reason" className="pc-od-totals__reason">
+                            {orderAllQuotesBlockedReason}
+                          </p>
+                        ) : null}
+                        <p className="pc-od-totals__reason" data-pc-order-all-status role="status" aria-live="polite" />
+                      </div>
+                    ) : null}
+                    <div className="pc-od-totals__action-row">
+                      {/* TODO: project summary document (all orders, line items, totals). No
+                          builder exists yet; the per-order shop slip is the closest. */}
+                      <button
+                        type="button"
+                        className="pc-od-btn pc-od-btn--quiet"
+                        disabled
+                        title="Coming soon"
+                      >
+                        Project summary
+                      </button>
+                      {orderedOrderCount > 0 ? (
+                        <a
+                          className="pc-od-btn pc-od-btn--quiet"
+                          href={packingSlipsUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          data-projectclad-no-transition
+                        >
+                          Packing slips ({orderedOrderCount})
+                        </a>
+                      ) : (
+                        <button
+                          type="button"
+                          className="pc-od-btn pc-od-btn--quiet"
+                          disabled
+                          title="No ordered orders to print"
+                        >
+                          Packing slips
+                        </button>
+                      )}
+                    </div>
+                    {orderedOrderCount === 0 ? (
+                      <p className="pc-od-totals__reason">
+                        Packing slips are available once an order is placed.
+                      </p>
+                    ) : null}
+                  </div>
+                </aside>
+
+                <section className="pc-od-timeline" aria-labelledby="pc-od-timeline-title">
+                  <h2 id="pc-od-timeline-title" className="pc-od-label">
+                    Activity
+                  </h2>
                   <Form
                     method="post"
                     action={`${storefrontProjectActionPath}?id=${encodeURIComponent(project.id)}`}
-                    className="project-clad-activity-feed__form"
+                    className="pc-od-timeline__composer"
+                    data-pc-comment-form
                   >
                     <input type="hidden" name="id" value={project.id} />
                     <input type="hidden" name="intent" value="add-comment" />
-                    <div className="project-clad-activity-feed__composer">
-                      <div className="project-clad-neu-finder-input">
-                        <div className="project-clad-neu-finder-input__well">
-                          <textarea
-                            name="body"
-                            className="project-clad-neu-finder-input__field project-clad-activity-feed__textarea"
-                            rows={1}
-                            required
-                            placeholder="Write a comment"
-                            aria-label="Write a comment"
-                            style={{ width: "100%", maxWidth: "100%" }}
-                          />
-                        </div>
-                      </div>
-                      <button
-                        type="submit"
-                        className="project-clad-button project-clad-comments-post-btn"
-                      >
+                    <label className="project-clad-sr-only" htmlFor="pc-od-comment-body">
+                      Write a comment
+                    </label>
+                    <textarea
+                      id="pc-od-comment-body"
+                      name="body"
+                      className="pc-od-input pc-od-textarea"
+                      rows={2}
+                      maxLength={8000}
+                      required
+                      placeholder="Write a comment"
+                    />
+                    <div className="pc-od-timeline__composer-bar">
+                      <p className="pc-od-timeline__msg" data-pc-comment-msg role="status" aria-live="polite" />
+                      <button type="submit" className="pc-od-btn pc-od-btn--primary">
                         Add comment
                       </button>
                     </div>
                   </Form>
-                  <div className="project-clad-activity-feed__scroll project-clad-cc-v2-comments-scroll">
-                    {projectCommentTimeline.length === 0 ? (
-                      <p className="project-clad-muted">No comments yet.</p>
-                    ) : (
-                      <ul className="project-clad-activity-feed__list">
-                        {projectCommentTimeline.map((item) => (
-                          <li
-                            key={`c-${item.id}`}
-                            className="project-clad-activity-feed__comment-item project-clad-comments-card"
-                          >
-                            {item.deletedAt ? (
-                              <p
-                                className="project-clad-muted project-clad-comments-card__deleted"
-                                style={{ fontStyle: "italic", margin: 0 }}
+
+                  <div className="pc-od-timeline__scroll">
+                    <ol className="pc-od-tl" data-pc-timeline>
+                      {timelineEntries.length === 0 ? (
+                        <li className="pc-od-tl__empty" data-pc-timeline-empty>
+                          No activity yet.
+                        </li>
+                      ) : (
+                        timelineEntries.map((entry) => {
+                          if (entry.kind === "group") {
+                            const first = entry.items[0];
+                            const groupId = `pc-od-tl-group-${first.id}`;
+                            const iconKind = timelineIconKind({
+                              kind: "activity",
+                              type: entry.type,
+                            });
+                            return (
+                              <li
+                                key={groupId}
+                                className={`pc-od-tl__item pc-od-tl__item--${iconKind}`}
                               >
-                                Comment deleted
-                                {item.deletedByLabel ? ` by ${item.deletedByLabel}` : ""}.
-                              </p>
-                            ) : (
-                              <ProjectActivityCommentLine
-                                authorLabel={item.authorLabel}
-                                createdAt={item.createdAt}
-                                body={item.body}
-                              />
-                            )}
-                          </li>
-                        ))}
-                      </ul>
-                    )}
-                  </div>
-                </div>
-
-                <div
-                  className="project-clad-cc-v2-tile project-clad-cc-v2-tile--activity"
-                  aria-labelledby="project-clad-cc-v2-activity-label"
-                >
-                  <p id="project-clad-cc-v2-activity-label" className="project-clad-cc-v2-tile__label">
-                    Activity
-                  </p>
-                  <div className="project-clad-cc-v2-activity-scroll">
-                    {projectActivityTimeline.length === 0 ? (
-                      <p className="project-clad-muted">No activity yet.</p>
-                    ) : (
-                      <ul className="project-clad-cc-v2-activity-feed__list">
-                        {projectActivityTimeline.map((item) => (
-                          <ProjectCcV2ActivityRow
-                            key={`a-${item.id}`}
-                            item={item}
-                            viewerIsAdmin={viewerIsAdmin}
-                          />
-                        ))}
-                      </ul>
-                    )}
-                  </div>
-                </div>
-
-                <div className="project-clad-cc-v2-tile project-clad-cc-v2-tile--totals project-clad-orders-shell__footer project-clad-project-totals-card">
-                  <p className="project-clad-project-totals-card__heading">Your Project Total</p>
-                  <div className="project-clad-summary-row project-clad-cc-v2-totals-line">
-                    <div>
-                      <h2
-                        className="project-clad-title project-clad-project-footer-metric-label"
-                        style={{ marginBottom: 0 }}
-                      >
-                        Project Subtotal
-                      </h2>
-                    </div>
-                    <div
-                      className="project-clad-summary-action"
-                      data-projectclad-price
-                      data-price={projectSubtotalForDisplay.toFixed(2)}
-                    >
-                      {pricingUnlocked ? (
-                        formatPrice(projectSubtotalForDisplay.toFixed(2))
-                      ) : (
-                        <button
-                          type="button"
-                          className="project-clad-hidden-link"
-                          data-projectclad-show-price
-                        >
-                          Hidden
-                        </button>
+                                <TimelineIcon kind={iconKind} />
+                                <div className="pc-od-tl__body">
+                                  <p className="pc-od-tl__text">
+                                    {groupedActivityLabel(entry.type, entry.items.length, entry.source)}
+                                  </p>
+                                  <p className="pc-od-tl__meta">
+                                    {first.kind === "activity"
+                                      ? first.actorLabel?.trim() || "System"
+                                      : ""}
+                                    {" · "}
+                                    <time
+                                      dateTime={first.createdAt}
+                                      title={fullTimelineTime(first.createdAt)}
+                                    >
+                                      {relativeTimeLabel(first.createdAt, renderNowMs, PROJECT_DISPLAY_TIMEZONE)}
+                                    </time>
+                                    {" · "}
+                                    <button
+                                      type="button"
+                                      className="pc-od-text-btn pc-od-tl__toggle"
+                                      aria-expanded="false"
+                                      aria-controls={groupId}
+                                      data-pc-tl-toggle
+                                    >
+                                      Show
+                                    </button>
+                                  </p>
+                                  <ul className="pc-od-tl__group" id={groupId} hidden>
+                                    {entry.items.map((it) =>
+                                      it.kind === "activity" ? (
+                                        <li key={it.id}>
+                                          {capitalizeFirst(formatActivitySummary(it))}
+                                        </li>
+                                      ) : null,
+                                    )}
+                                  </ul>
+                                </div>
+                              </li>
+                            );
+                          }
+                          const item = entry.item;
+                          if (item.kind === "comment") {
+                            return (
+                              <li
+                                key={`c-${item.id}`}
+                                className="pc-od-tl__item pc-od-tl__item--comment"
+                              >
+                                <TimelineIcon kind="comment" />
+                                <div className="pc-od-tl__body">
+                                  <p className="pc-od-tl__meta pc-od-tl__meta--head">
+                                    <span className="pc-od-tl__author">
+                                      {item.authorLabel.trim() || "Unknown"}
+                                    </span>
+                                    {" · "}
+                                    <time
+                                      dateTime={item.createdAt}
+                                      title={fullTimelineTime(item.createdAt)}
+                                    >
+                                      {relativeTimeLabel(item.createdAt, renderNowMs, PROJECT_DISPLAY_TIMEZONE)}
+                                    </time>
+                                  </p>
+                                  {item.deletedAt ? (
+                                    <p className="pc-od-tl__comment pc-od-tl__comment--deleted">
+                                      Comment deleted
+                                      {item.deletedByLabel ? ` by ${item.deletedByLabel}` : ""}.
+                                    </p>
+                                  ) : (
+                                    <p className="pc-od-tl__comment">{item.body}</p>
+                                  )}
+                                </div>
+                              </li>
+                            );
+                          }
+                          const iconKind = timelineIconKind({ kind: "activity", type: item.type });
+                          return (
+                            <li
+                              key={`a-${item.id}`}
+                              className={`pc-od-tl__item pc-od-tl__item--${iconKind}`}
+                            >
+                              <TimelineIcon kind={iconKind} />
+                              <div className="pc-od-tl__body">
+                                <p className="pc-od-tl__text">
+                                  {capitalizeFirst(formatActivitySummary(item))}
+                                  {item.visibility === "admin" && viewerIsAdmin ? (
+                                    <span className="pc-od-tl__internal">Internal</span>
+                                  ) : null}
+                                </p>
+                                <p className="pc-od-tl__meta">
+                                  {item.actorLabel?.trim() || "System"}
+                                  {" · "}
+                                  <time
+                                    dateTime={item.createdAt}
+                                    title={fullTimelineTime(item.createdAt)}
+                                  >
+                                    {relativeTimeLabel(item.createdAt, renderNowMs, PROJECT_DISPLAY_TIMEZONE)}
+                                  </time>
+                                </p>
+                              </div>
+                            </li>
+                          );
+                        })
                       )}
-                    </div>
+                    </ol>
                   </div>
-                  <div className="project-clad-summary-row project-clad-project-footer-tax-row project-clad-cc-v2-totals-line project-clad-cc-v2-totals-line--tax">
-                    <div>
-                      <h2
-                        className="project-clad-title project-clad-project-footer-metric-label"
-                        style={{ marginBottom: 0 }}
-                      >
-                        Tax ({Math.round(ORDER_DISPLAY_TAX_RATE * 100)}%)
-                      </h2>
-                    </div>
-                    <div
-                      className="project-clad-summary-action"
-                      data-projectclad-price
-                      data-price={projectDisplayTax.toFixed(2)}
-                    >
-                      {pricingUnlocked ? (
-                        formatPrice(projectDisplayTax.toFixed(2))
-                      ) : (
-                        <button
-                          type="button"
-                          className="project-clad-hidden-link"
-                          data-projectclad-show-price
-                        >
-                          Hidden
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                  <div className="project-clad-summary-row project-clad-project-footer-total-row project-clad-cc-v2-totals-grand">
-                    <div>
-                      <h2
-                        className="project-clad-title project-clad-project-footer-metric-label"
-                        style={{ marginBottom: 0 }}
-                      >
-                        Project Total
-                      </h2>
-                    </div>
-                    <div
-                      className="project-clad-summary-action"
-                      data-projectclad-price
-                      data-price={projectTotalWithDisplayTax.toFixed(2)}
-                    >
-                      {pricingUnlocked ? (
-                        formatPrice(projectTotalWithDisplayTax.toFixed(2))
-                      ) : (
-                        <button
-                          type="button"
-                          className="project-clad-hidden-link"
-                          data-projectclad-show-price
-                        >
-                          Hidden
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                </div>
+                </section>
               </div>
-              {canEdit ? (
-                <div className="project-clad-orders-shell__edit-project-footer">
-                  <button
-                    type="button"
-                    className="project-clad-orders-page-edit-project project-clad-orders-shell__edit-project-footer-btn"
-                    data-projectclad-edit-project-details
-                  >
-                    Edit project
-                  </button>
-                </div>
-              ) : null}
-            </div>
           </section>
 
           <script dangerouslySetInnerHTML={{ __html: proxyScriptConfig }} />
           <script src={proxyScriptSrcs.main} />
 
         </div>
-        <ProjectCladStorefrontFooter
-          logoSrc={logoUrl}
-          logoAlt="Canadian Cladding"
-          logoHref="/"
-        />
+        <GlassSteelFooter />
       </main>
-      <script
-        dangerouslySetInnerHTML={{ __html: PROJECT_CLAD_CURSOR_GLOW_SCRIPT }}
-      />
       <script src={proxyScriptSrcs.customerSearch} />
       <script src={proxyScriptSrcs.pageTransitions} />
       {/*

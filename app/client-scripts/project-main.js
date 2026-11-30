@@ -797,6 +797,7 @@
   const PC_ORDER_EDIT_FIELDS = [
     '[data-projectclad-qty-input]',
     '[data-projectclad-unit-price-input]',
+    '[data-projectclad-line-note-input]',
     '[data-projectclad-job-name-input]',
     '[data-projectclad-purchase-order-input]',
     '[data-projectclad-site-contact-name-input]',
@@ -1619,7 +1620,15 @@
         if (itemId && !isNaN(qty) && qty >= 0) {
           const row = inp.closest('[data-projectclad-item-row]');
           const priceInp = row && row.querySelector('[data-projectclad-unit-price-input]');
+          const noteInp = row && row.querySelector('[data-projectclad-line-note-input]');
           const entry = { itemId: itemId, quantity: qty };
+          /* Only a changed note is sent; the server compares again before writing. */
+          if (
+            noteInp instanceof HTMLTextAreaElement &&
+            noteInp.value.trim() !== noteInp.defaultValue.trim()
+          ) {
+            entry.note = noteInp.value;
+          }
           if (priceInp instanceof HTMLInputElement) {
             var rawP = priceInp.value.trim().replace(/,/g, '');
             if (rawP !== '') {

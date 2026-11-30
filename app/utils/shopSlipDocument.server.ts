@@ -343,10 +343,11 @@ function chunk<T>(items: T[], size: number): T[][] {
   return out;
 }
 
-export function buildShopSlipHtml(args: {
-  project: Project;
-  job: SlipJob;
-}): string {
+/** The `.sheet` pages for one order (no document wrapper). */
+function buildShopSlipSheets(args: { project: Project; job: SlipJob }): {
+  html: string;
+  orderLabel: string;
+} {
   const { project, job } = args;
 
   const items = [...job.items]
@@ -366,8 +367,6 @@ export function buildShopSlipHtml(args: {
 
   const sheets = chunk(items, BLOCKS_PER_SHEET);
   const sheetCount = sheets.length;
-
-  const documentTitle = `Shop cut sheet — ${project.name} ${orderLabel}`.trim();
 
   const body = sheets
     .map((sheetItems, sheetIndex) => {
@@ -410,12 +409,16 @@ export function buildShopSlipHtml(args: {
     })
     .join("\n");
 
+  return { html: body, orderLabel };
+}
+
+function wrapShopSlipDocument(title: string, body: string): string {
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>${escapeHtml(documentTitle)}</title>
+<title>${escapeHtml(title)}</title>
 <style>
 ${getShopSlipStyles()}
 </style>
@@ -425,4 +428,29 @@ ${body}
 </body>
 </html>
 `;
+}
+
+export function buildShopSlipHtml(args: {
+  project: Project;
+  job: SlipJob;
+}): string {
+  const { html, orderLabel } = buildShopSlipSheets(args);
+  return wrapShopSlipDocument(
+    `Shop cut sheet — ${args.project.name} ${orderLabel}`.trim(),
+    html,
+  );
+}
+
+/**
+ * Several orders' shop slips in one printable document (project page "Packing slips"). Each
+ * order starts on its own sheet, exactly as its single-order slip prints.
+ */
+export function buildCombinedShopSlipsHtml(args: {
+  project: Project;
+  jobs: SlipJob[];
+}): string {
+  const body = args.jobs
+    .map((job) => buildShopSlipSheets({ project: args.project, job }).html)
+    .join("\n");
+  return wrapShopSlipDocument(`Packing slips — ${args.project.name}`, body);
 }

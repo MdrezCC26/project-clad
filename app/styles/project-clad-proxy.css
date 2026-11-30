@@ -15084,17 +15084,6 @@ details.project-clad-edit-mode
   }
 }
 
-/* Work order queue accents (after job approval) — skip .project-clad-order-row (orders shell) */
-.project-clad-page .project-clad-details.project-clad-work-order--unread:not(.project-clad-order-row),
-.project-clad-page .project-clad-card.project-clad-work-order--unread {
-  border-left: 4px solid #c9a227;
-}
-
-.project-clad-page .project-clad-details.project-clad-work-order--in_progress:not(.project-clad-order-row),
-.project-clad-page .project-clad-card.project-clad-work-order--in_progress {
-  border-left: 4px solid #2563eb;
-}
-
 .project-clad-receipt {
   box-sizing: border-box;
 }

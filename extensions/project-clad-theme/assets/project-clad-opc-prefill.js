@@ -6,7 +6,11 @@
  * fills number inputs, then drives Gauge / Color Picker / Length dropdowns by
  * opening the menu and clicking the matching option label.
  *
- * Saving / adding to cart creates a new line — this never edits the original.
+ * Saving / adding to cart creates a new line. When the link came from Edit part on an
+ * editable order, the payload also carries `replaces` (the project line id): every cart add and
+ * product-page "Save to project" from this page load then carries the hidden line property
+ * `_pc_replaces`, and api/save-job swaps that line in place when the part is saved back to the
+ * same order. Anywhere else the marker is ignored and the part saves as a new line.
  */
 (() => {
   if (window.__projectCladOpcPrefill) return;
@@ -134,6 +138,76 @@
     return body;
   }
 
+  /* Set from the prefill payload below; empty means "no line to replace". */
+  const REPLACE_PROPERTY = "_pc_replaces";
+  let replacesItemId = "";
+
+  function addReplaceMarkerJson(data) {
+    if (!data || typeof data !== "object") return data;
+    if (Array.isArray(data.items)) {
+      data.items = data.items.map((item) => {
+        if (!item || typeof item !== "object") return item;
+        const props =
+          item.properties && typeof item.properties === "object" && !Array.isArray(item.properties)
+            ? item.properties
+            : {};
+        return { ...item, properties: { ...props, [REPLACE_PROPERTY]: replacesItemId } };
+      });
+      return data;
+    }
+    const props =
+      data.properties && typeof data.properties === "object" && !Array.isArray(data.properties)
+        ? data.properties
+        : {};
+    data.properties = { ...props, [REPLACE_PROPERTY]: replacesItemId };
+    return data;
+  }
+
+  function addReplaceMarker(body) {
+    if (!replacesItemId) return body;
+    const key = `properties[${REPLACE_PROPERTY}]`;
+    if (typeof body === "string") {
+      try {
+        return JSON.stringify(addReplaceMarkerJson(JSON.parse(body)));
+      } catch {
+        try {
+          const params = new URLSearchParams(body);
+          params.set(key, replacesItemId);
+          return params.toString();
+        } catch {
+          return body;
+        }
+      }
+    }
+    if (typeof URLSearchParams !== "undefined" && body instanceof URLSearchParams) {
+      body.set(key, replacesItemId);
+      return body;
+    }
+    if (typeof FormData !== "undefined" && body instanceof FormData) {
+      body.set(key, replacesItemId);
+      return body;
+    }
+    return body;
+  }
+
+  /* Product-page "Save to project" reads `properties[…]` inputs straight from the theme's
+     cart-add form, so the marker also lives there as a hidden input. */
+  function ensureReplaceInputs() {
+    if (!replacesItemId) return;
+    const name = `properties[${REPLACE_PROPERTY}]`;
+    document.querySelectorAll('form[action*="/cart/add"]').forEach((form) => {
+      if (form.closest("[data-projectclad-custom-part]")) return;
+      let input = form.querySelector(`input[name="${name}"]`);
+      if (!input) {
+        input = document.createElement("input");
+        input.type = "hidden";
+        input.name = name;
+        form.appendChild(input);
+      }
+      input.value = replacesItemId;
+    });
+  }
+
   function isCartAddUrl(url) {
     return /\/cart\/add(?:\.js)?(?:\?|$)/.test(String(url || ""));
   }
@@ -196,7 +270,7 @@
               ? input.url
               : "";
         if (isCartAddUrl(url) && init && init.body != null) {
-          const body = decodeCartAddBody(init.body);
+          const body = addReplaceMarker(decodeCartAddBody(init.body));
           if (body !== init.body) init = { ...init, body };
         }
       } catch (error) {
@@ -215,7 +289,7 @@
   XMLHttpRequest.prototype.send = function (body) {
     try {
       if (isCartAddUrl(this.__projectCladUrl) && body != null) {
-        body = decodeCartAddBody(body);
+        body = addReplaceMarker(decodeCartAddBody(body));
       }
     } catch (error) {
       console.error("[ProjectClad] length quote fix skipped", error);
@@ -326,12 +400,18 @@
         parsed.fields && typeof parsed.fields === "object"
           ? parsed.fields
           : parsed;
+      const replaces =
+        parsed.replaces && typeof parsed.replaces === "object" ? parsed.replaces : null;
       return {
         fields,
         qty:
           typeof parsed.qty === "number" && Number.isFinite(parsed.qty)
             ? parsed.qty
             : null,
+        replacesItemId:
+          replaces && typeof replaces.item === "string" ? replaces.item.trim() : "",
+        replacesOrderName:
+          replaces && typeof replaces.order === "string" ? replaces.order.trim() : "",
       };
     } catch {
       return null;
@@ -695,7 +775,11 @@
     const toast = document.createElement("div");
     toast.setAttribute("data-projectclad-opc-prefill-toast", "");
     toast.setAttribute("role", "status");
-    toast.textContent = "Calculator filled from your order. Tweaks save as a new line.";
+    toast.textContent = replacesItemId
+      ? `Calculator filled from your order. Save it back to ${
+          payload.replacesOrderName ? `"${payload.replacesOrderName}"` : "the same order"
+        } to replace the original line.`
+      : "Calculator filled from your order. Tweaks save as a new line.";
     Object.assign(toast.style, {
       position: "fixed",
       left: "50%",
@@ -718,6 +802,16 @@
 
   const payload = readPayload();
   if (!payload) return;
+
+  replacesItemId = payload.replacesItemId || "";
+  if (replacesItemId) {
+    ensureReplaceInputs();
+    /* Themes re-render product forms (variant changes, quick-add). Re-apply just before anything
+       reads the form: pointerdown precedes the click that triggers save / add to cart. */
+    document.addEventListener("pointerdown", ensureReplaceInputs, { capture: true });
+    document.addEventListener("submit", ensureReplaceInputs, { capture: true });
+    document.addEventListener("DOMContentLoaded", ensureReplaceInputs, { once: true });
+  }
 
   let userTouched = false;
   let toastShown = false;

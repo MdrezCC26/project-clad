@@ -9,15 +9,18 @@ export function jobCountsTowardProjectSubtotal(status: string): boolean {
   return PROJECT_SUBTOTAL_LIFECYCLE_STATUSES.has(status);
 }
 
-/** Short label for the order tile header chip (pre-placed orders). */
+/**
+ * Short label for the order tile header chip (pre-placed orders). An approved order
+ * (`ready_to_order`) still reads "Quote": until it is placed it is a quote to the customer.
+ * The status itself stays — Order now checks it for customers who need staff approval.
+ */
 export function prePlacedOrderHeaderChipLabel(status: string): string | null {
   switch (status) {
     case "draft":
+    case "ready_to_order":
       return "Quote";
     case "pending_review":
       return "Review";
-    case "ready_to_order":
-      return "Ready";
     default:
       return null;
   }

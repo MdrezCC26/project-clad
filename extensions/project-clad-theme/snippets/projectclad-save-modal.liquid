@@ -123,7 +123,7 @@
             />
           </div>
           <div class="projectclad-field">
-            <label for="projectclad-order-number">PURCHASE ORDER #</label>
+            <label for="projectclad-order-number">Purchase order #</label>
             <input
               id="projectclad-order-number"
               class="projectclad-pricing-password-input"
@@ -182,7 +182,7 @@
             />
           </div>
           <div class="projectclad-field">
-            <label for="projectclad-order-number-existing">PURCHASE ORDER #</label>
+            <label for="projectclad-order-number-existing">Purchase order #</label>
             <input
               id="projectclad-order-number-existing"
               class="projectclad-pricing-password-input"
@@ -254,19 +254,70 @@
         </fieldset>
       </div>
 
+      {% comment %}
+        Save order comes first: Enter in a field submits with the first button, and that should
+        never clear the cart. On the cart, "Save order & Clear cart" is the primary (red, right).
+        The script tells them apart by data-projectclad-clear, not by position.
+      {% endcomment %}
+      {% if pc_intent == 'cart' %}
+        {% comment %}
+          Order now (cart only): the same save, then the project page's Order now. Site contact
+          name + phone are required there for every order, so they are asked for here.
+          Shown only while the modal is opened through the cart's Order now button.
+        {% endcomment %}
+        <div class="projectclad-section" data-projectclad-order-now-only hidden>
+          <div class="projectclad-field-row">
+            <div class="projectclad-field">
+              <label for="projectclad-site-contact-name">Site contact name *</label>
+              <input
+                id="projectclad-site-contact-name"
+                class="projectclad-pricing-password-input"
+                type="text"
+                autocomplete="name"
+                data-projectclad-site-contact-name
+              />
+            </div>
+            <div class="projectclad-field">
+              <label for="projectclad-site-contact-phone">Site contact phone *</label>
+              <input
+                id="projectclad-site-contact-phone"
+                class="projectclad-pricing-password-input"
+                type="tel"
+                autocomplete="tel"
+                data-projectclad-site-contact-phone
+              />
+            </div>
+          </div>
+        </div>
+      {% endif %}
+
       <div class="projectclad-modal-buttons projectclad-actions">
+        <button
+          class="projectclad-button{% unless pc_intent == 'cart' %} projectclad-button--primary{% endunless %} projectclad-flat-btn"
+          type="submit"
+          data-projectclad-save-only
+        >
+          Save order
+        </button>
         {% if pc_intent == 'cart' %}
           <button
-            class="projectclad-button projectclad-flat-btn"
+            class="projectclad-button projectclad-button--primary projectclad-flat-btn"
             type="submit"
             data-projectclad-clear
+            data-projectclad-save-only
           >
             Save order & Clear cart
           </button>
+          <button
+            class="projectclad-button projectclad-button--primary projectclad-flat-btn"
+            type="submit"
+            data-projectclad-order-now-only
+            data-projectclad-order-now-submit
+            hidden
+          >
+            Place order
+          </button>
         {% endif %}
-        <button class="projectclad-button projectclad-flat-btn" type="submit">
-          Save order
-        </button>
       </div>
     </form>
   </div>

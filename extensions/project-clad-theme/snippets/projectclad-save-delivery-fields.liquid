@@ -11,9 +11,9 @@
 {% assign pc_job_delivery_mode_name = job_delivery_mode_name | default: 'projectclad-job-delivery-mode' %}
 
 {% if pc_block == 'project' %}
+  <p class="projectclad-delivery-panel-label" aria-hidden="true">Default delivery for this project</p>
   <fieldset class="project-clad-delivery-mode-radios" data-projectclad-save-project-receive-fieldset>
-    <legend class="projectclad-sr-only">Project default delivery</legend>
-    <p class="projectclad-delivery-panel-label">Default delivery for this project</p>
+    <legend class="projectclad-sr-only">Default delivery for this project</legend>
     <label class="project-clad-delivery-mode__option">
       <input
         type="radio"
@@ -109,9 +109,9 @@
     </div>
   </div>
 {% else %}
+  <p class="projectclad-delivery-panel-label" aria-hidden="true">Delivery for this order</p>
   <fieldset class="project-clad-delivery-mode-radios" data-projectclad-save-job-delivery-fieldset>
-    <legend class="projectclad-sr-only">Order delivery</legend>
-    <p class="projectclad-delivery-panel-label">Delivery for this order</p>
+    <legend class="projectclad-sr-only">Delivery for this order</legend>
     <label class="project-clad-delivery-mode__option">
       <input
         type="radio"
@@ -120,7 +120,7 @@
         checked
         data-projectclad-save-job-delivery-radio
       />
-      <span class="project-clad-delivery-mode__label">Use project delivery settings</span>
+      <span class="project-clad-delivery-mode__label">Same as project</span>
     </label>
     <label class="project-clad-delivery-mode__option">
       <input
@@ -129,7 +129,7 @@
         value="pickup"
         data-projectclad-save-job-delivery-radio
       />
-      <span class="project-clad-delivery-mode__label">Store pickup (this order)</span>
+      <span class="project-clad-delivery-mode__label">Store pickup</span>
     </label>
     <label class="project-clad-delivery-mode__option">
       <input
@@ -138,7 +138,7 @@
         value="delivery"
         data-projectclad-save-job-delivery-radio
       />
-      <span class="project-clad-delivery-mode__label">Delivery (this order)</span>
+      <span class="project-clad-delivery-mode__label">Delivery</span>
     </label>
   </fieldset>
   <div

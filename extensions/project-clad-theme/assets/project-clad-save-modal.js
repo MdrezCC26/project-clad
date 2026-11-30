@@ -54,8 +54,45 @@
     );
   }
 
+  /*
+   * Some store themes paint submit buttons white with !important inside a CSS cascade layer,
+   * which outranks any !important in this extension's stylesheet. Inline !important outranks
+   * both, so the dialog's footer buttons get their Glass Steel colours here (hover included).
+   */
+  const PC_BTN_COLORS = {
+    primary: { bg: "#c62828", hover: "#ad2323", fg: "#fff", border: "transparent" },
+    outline: {
+      bg: "transparent",
+      hover: "rgba(237, 241, 245, 0.08)",
+      fg: "#edf1f5",
+      border: "rgba(237, 241, 245, 0.22)",
+    },
+  };
+
+  function paintDialogButton(btn, hovered) {
+    const c = btn.classList.contains("projectclad-button--primary")
+      ? PC_BTN_COLORS.primary
+      : PC_BTN_COLORS.outline;
+    btn.style.setProperty("background", hovered ? c.hover : c.bg, "important");
+    btn.style.setProperty("color", c.fg, "important");
+    btn.style.setProperty("border-color", c.border, "important");
+    btn.style.setProperty("box-shadow", "none", "important");
+  }
+
+  function paintDialogButtons(modal) {
+    modal.querySelectorAll(".projectclad-modal__content .projectclad-flat-btn").forEach((btn) => {
+      if (!(btn instanceof HTMLElement)) return;
+      paintDialogButton(btn, false);
+      if (btn.dataset.pcPainted === "1") return;
+      btn.dataset.pcPainted = "1";
+      btn.addEventListener("pointerenter", () => paintDialogButton(btn, true));
+      btn.addEventListener("pointerleave", () => paintDialogButton(btn, false));
+    });
+  }
+
   function openProjectcladModal(modal) {
     if (!(modal instanceof HTMLElement)) return;
+    paintDialogButtons(modal);
     modal.hidden = false;
     modal.setAttribute("aria-hidden", "false");
     modal.classList.remove("projectclad-modal--open");
@@ -1018,6 +1055,127 @@
 
     let saveInFlight = false;
     let pendingDuplicate = null;
+    let orderNowMode = false;
+
+    /* Hoisted: called from the trigger handlers and resetModal paths. */
+    function setOrderNowMode(on) {
+      orderNowMode = !!on;
+      modal
+        .querySelectorAll("[data-projectclad-order-now-only]")
+        .forEach((el) => {
+          if (el instanceof HTMLElement) el.hidden = !orderNowMode;
+        });
+      modal.querySelectorAll("[data-projectclad-save-only]").forEach((el) => {
+        if (el instanceof HTMLElement) el.hidden = orderNowMode;
+      });
+      const title = modal.querySelector("#projectclad-save-modal-title");
+      if (title) {
+        if (!title.dataset.pcDefaultTitle) {
+          title.dataset.pcDefaultTitle = title.textContent || "";
+        }
+        title.textContent = orderNowMode
+          ? "Order now"
+          : title.dataset.pcDefaultTitle;
+      }
+      /* `required` only while visible: a hidden required field blocks native submit. */
+      modal
+        .querySelectorAll(
+          "[data-projectclad-site-contact-name], [data-projectclad-site-contact-phone]",
+        )
+        .forEach((el) => {
+          if (el instanceof HTMLInputElement) el.required = orderNowMode;
+        });
+    }
+
+    const readSiteContact = () => {
+      const nameEl = root.querySelector("[data-projectclad-site-contact-name]");
+      const phoneEl = root.querySelector("[data-projectclad-site-contact-phone]");
+      return {
+        siteContactName:
+          nameEl instanceof HTMLInputElement ? nameEl.value.trim() : "",
+        siteContactPhone:
+          phoneEl instanceof HTMLInputElement ? phoneEl.value.trim() : "",
+      };
+    };
+
+    const clearCartAndGo = (href) => {
+      const clearForm = document.createElement("form");
+      clearForm.method = "post";
+      clearForm.action = "/cart/clear";
+      const input = document.createElement("input");
+      input.type = "hidden";
+      input.name = "return_to";
+      input.value = href;
+      clearForm.appendChild(input);
+      document.body.appendChild(clearForm);
+      clearForm.submit();
+    };
+
+    /*
+     * After the cart is saved as an order: place it with the project page's own
+     * `confirm-order-now`. The cart is cleared either way — the lines now live on the order —
+     * and the customer lands on the project. If placing was refused (staff approval, account
+     * not set up, missing delivery address) the order stays saved and the reason is shown.
+     */
+    const finishOrderNow = async (result, payload) => {
+      const projectId = result?.projectId || payload.projectId || "";
+      const jobId = result?.jobId || payload.jobId || "";
+      if (!projectId || !jobId) {
+        alert(
+          "Your order was saved, but it could not be placed automatically. Open the project to place it.",
+        );
+        clearCartAndGo(
+          projectId
+            ? `/apps/project-clad/project?id=${encodeURIComponent(projectId)}`
+            : "/apps/project-clad/projects",
+        );
+        return;
+      }
+      const projectUrl = `/apps/project-clad/project?id=${encodeURIComponent(projectId)}`;
+      let errorLine = "";
+      let emailWarning = "";
+      try {
+        const res = await fetch(projectUrl, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Accept: "application/json",
+          },
+          credentials: "include",
+          body: JSON.stringify({
+            intent: "confirm-order-now",
+            jobId,
+            siteContactName: payload.siteContactName || "",
+            siteContactPhone: payload.siteContactPhone || "",
+          }),
+        });
+        const text = await res.text();
+        let data = null;
+        try {
+          data = text ? JSON.parse(text) : null;
+        } catch {
+          data = null;
+        }
+        if (!res.ok || data?.error) {
+          errorLine =
+            (data && typeof data.error === "string" && data.error) ||
+            "The order could not be placed.";
+        } else if (data && typeof data.emailWarning === "string") {
+          emailWarning = data.emailWarning;
+        }
+      } catch (e) {
+        console.error("[ProjectClad] order now failed", e);
+        errorLine = "The order could not be placed (network error).";
+      }
+      if (errorLine) {
+        alert(
+          `Your order was saved to the project, but it was not placed yet:\n\n${errorLine}\n\nYou can place it from the project page.`,
+        );
+      }
+      const target = new URL(projectUrl, window.location.origin);
+      if (emailWarning) target.searchParams.set("notifyWarning", emailWarning);
+      clearCartAndGo(`${target.pathname}${target.search}`);
+    };
 
     const performSave = async (payload, clearCart) => {
       if (saveInFlight) return;
@@ -1057,6 +1215,10 @@
         }
 
         const result = await response.json();
+        if (payload.orderNow) {
+          await finishOrderNow(result, payload);
+          return;
+        }
         const projectName =
           payload.mode === "newProject"
             ? payload.projectName || ""
@@ -1139,6 +1301,13 @@
         purchaseOrderNumber: payload.purchaseOrderNumber,
         quantityMode: payload.quantityMode || "add",
         items: payload.items,
+        ...(payload.orderNow
+          ? {
+              orderNow: true,
+              siteContactName: payload.siteContactName,
+              siteContactPhone: payload.siteContactPhone,
+            }
+          : {}),
       };
       await performSave(mergePayload, clearCart);
     });
@@ -1193,8 +1362,27 @@
     trigger.addEventListener("click", async (event) => {
       event.preventDefault();
       event.stopPropagation();
+      setOrderNowMode(false);
       await openModalFlow();
     });
+
+    /*
+     * Cart "Order now": the same modal and save, then the project page's own
+     * `confirm-order-now` (site contact, delivery and approval rules all stay server-side).
+     * The modal swaps its title, shows the site contact fields and a single "Place order".
+     */
+    const orderNowTrigger = root.querySelector("[data-projectclad-order-now]");
+
+    if (orderNowTrigger instanceof HTMLElement) {
+      orderNowTrigger.addEventListener("pointerenter", prefetchProjects);
+      orderNowTrigger.addEventListener("focus", prefetchProjects, true);
+      orderNowTrigger.addEventListener("click", async (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        setOrderNowMode(true);
+        await openModalFlow();
+      });
+    }
 
     closeButton?.addEventListener("click", () => {
       closeProjectcladModal(modal, () => {
@@ -1314,9 +1502,11 @@
     );
 
     form.addEventListener("submit", async (event) => {
+      const orderNow = orderNowMode && modalIntent === "cart";
       const clearCart =
         modalIntent === "cart" &&
-        !!event.submitter?.hasAttribute?.("data-projectclad-clear");
+        (orderNow ||
+          !!event.submitter?.hasAttribute?.("data-projectclad-clear"));
       event.preventDefault();
       if (typeof opts.refreshGuard === "function") {
         const allow = await opts.refreshGuard();
@@ -1422,6 +1612,18 @@
       if (missing.length) {
         alert(`Please choose ${missing.join(" and ")}.`);
         return;
+      }
+
+      if (orderNow) {
+        /* Same rule as confirm-order-now: every order needs someone on site to call. */
+        const contact = readSiteContact();
+        if (!contact.siteContactName || !contact.siteContactPhone) {
+          alert("Please add a site contact name and phone number.");
+          return;
+        }
+        payload.orderNow = true;
+        payload.siteContactName = contact.siteContactName;
+        payload.siteContactPhone = contact.siteContactPhone;
       }
 
       appendDeliveryToPayload(payload, mode);

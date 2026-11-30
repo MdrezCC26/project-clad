@@ -39,6 +39,14 @@ import {
 import { getAuthoritativeSavedCartPrices } from "../utils/savedCartPricing.server";
 import { CartPricingError } from "../utils/calculatorPricing.server";
 import { decodePropertyValue } from "../utils/htmlQuote";
+import { isPrePlacedOrderLifecycle } from "../utils/orderLifecycle.shared";
+import { isWrappingOrderLineNote } from "../utils/orderLineSpecs";
+
+/**
+ * Hidden cart-line property set by Edit part (theme `project-clad-opc-prefill.js`): the id of
+ * the project line the edited part should replace. Never stored on a line.
+ */
+const REPLACE_LINE_PROPERTY = "_pc_replaces";
 
 type SaveJobPayload = {
   mode: "newProject" | "existingProject" | "existingJob";
@@ -51,6 +59,11 @@ type SaveJobPayload = {
   projectId?: string;
   jobId?: string;
   quantityMode?: "add" | "replace";
+  /**
+   * Cart "Order now": the storefront places this order right after the save (project page's
+   * confirm-order-now), which sends its own "order placed" email — so the "saved" email is skipped.
+   */
+  orderNow?: boolean;
   projectReceiveMode?: string;
   projectShipAddress1?: string;
   projectShipCity?: string;
@@ -79,6 +92,8 @@ type NormalizedCartItem = {
   priceSnapshot: Prisma.Decimal;
   properties?: { name: string; value: string }[];
   lineMeta?: CartLineMetaInput;
+  /** From `_pc_replaces`: the project line this cart line should replace in place. */
+  replacesItemId?: string;
 };
 
 const normalizeItems = (
@@ -92,30 +107,61 @@ const normalizeItems = (
         Number.isSafeInteger(Number(raw.quantity)) &&
         Number(raw.quantity) > 0,
     )
-    .map((raw) => ({
-      variantId: String(raw.variantId),
-      quantity: Number(raw.quantity),
-      // Browser prices are deliberately ignored and replaced by Shopify below.
-      priceSnapshot: new Prisma.Decimal(0),
-      properties:
-        raw.properties && raw.properties.length
-          ? raw.properties
-              .filter(
-                (property) =>
-                  typeof property?.name === "string" &&
-                  typeof property?.value === "string" &&
-                  property.name.length > 0,
-              )
-              .map((property) => ({
-                name: property.name,
-                value: decodePropertyValue(property.value),
-              }))
-          : undefined,
-      lineMeta:
-        raw.lineMeta && typeof raw.lineMeta === "object"
-          ? raw.lineMeta
-          : undefined,
-    }));
+    .map((raw) => {
+      const valid = (raw.properties ?? []).filter(
+        (property) =>
+          typeof property?.name === "string" &&
+          typeof property?.value === "string" &&
+          property.name.length > 0,
+      );
+      const marker = valid.find((p) => p.name === REPLACE_LINE_PROPERTY);
+      const kept = valid
+        .filter((p) => p.name !== REPLACE_LINE_PROPERTY)
+        .map((property) => ({
+          name: property.name,
+          value: decodePropertyValue(property.value),
+        }));
+      return {
+        variantId: String(raw.variantId),
+        quantity: Number(raw.quantity),
+        // Browser prices are deliberately ignored and replaced by Shopify below.
+        priceSnapshot: new Prisma.Decimal(0),
+        properties: kept.length ? kept : undefined,
+        lineMeta:
+          raw.lineMeta && typeof raw.lineMeta === "object"
+            ? raw.lineMeta
+            : undefined,
+        ...(marker?.value.trim() ? { replacesItemId: marker.value.trim() } : {}),
+      };
+    });
+
+/**
+ * Edit part does not carry the line's note through the calculator. Keep the old note unless the
+ * edited part brings its own.
+ */
+function propertiesWithCarriedNote(
+  previous: Prisma.JsonValue | null,
+  next: { name: string; value: string }[] | undefined,
+): { name: string; value: string }[] | undefined {
+  const nextProps = next ?? [];
+  if (nextProps.some((p) => isWrappingOrderLineNote(p.name) && p.value.trim())) {
+    return nextProps.length ? nextProps : undefined;
+  }
+  const prevProps = Array.isArray(previous)
+    ? (previous as { name?: unknown; value?: unknown }[]).filter(
+        (p): p is { name: string; value: string } =>
+          typeof p?.name === "string" && typeof p?.value === "string",
+      )
+    : [];
+  const carried = prevProps.filter(
+    (p) => isWrappingOrderLineNote(p.name) && p.value.trim(),
+  );
+  const merged = [
+    ...nextProps.filter((p) => !isWrappingOrderLineNote(p.name)),
+    ...carried,
+  ];
+  return merged.length ? merged : undefined;
+}
 
 /** Plain order name + optional PO; supports legacy `name` ending in ` (#…)`. */
 function normalizeJobNameAndPo(
@@ -175,6 +221,8 @@ async function finalizeCartOrderSaved(args: {
   companyName?: string | null;
   ownerCustomerId: string;
   actorCustomerId: string;
+  /** Hydrate snapshots but send no "saved" email (cart Order now emails on placement). */
+  skipEmail?: boolean;
 }) {
   const rows = await prisma.jobItem.findMany({
     where: { jobId: args.jobId },
@@ -190,6 +238,8 @@ async function finalizeCartOrderSaved(args: {
       variantSnapshot: r.variantSnapshot,
     })),
   );
+
+  if (args.skipEmail) return;
 
   const fresh = await prisma.jobItem.findMany({
     where: { jobId: args.jobId },
@@ -702,6 +752,7 @@ async function saveJobAction(request: Request) {
         jobId: firstJob.id,
         jobName: firstJob.name,
         headline: "Your order has been saved!",
+        skipEmail: payload.orderNow === true,
         poNumber: project.poNumber,
         jobPurchaseOrderNumber: firstJob.purchaseOrderNumber,
         companyName: project.companyName,
@@ -849,6 +900,7 @@ async function saveJobAction(request: Request) {
       jobId: job.id,
       jobName: job.name,
       headline: "Your order has been saved!",
+      skipEmail: payload.orderNow === true,
       poNumber,
       jobPurchaseOrderNumber: job.purchaseOrderNumber,
       companyName,
@@ -1026,9 +1078,51 @@ async function saveJobAction(request: Request) {
       }
     } else {
       // In "add" mode, always create a new JobItem per cart line,
-      // so multiple uploads for the same variant become separate rows.
+      // so multiple uploads for the same variant become separate rows —
+      // except a line from Edit part (`replacesItemId`), which takes the
+      // place of the line it was opened from when it comes back to the same
+      // still-editable order. Same id, position, delivery-plan rows; new part,
+      // price and drawing. Each original line is replaced at most once.
+      const canReplaceLines =
+        !copied && !isLocked && isPrePlacedOrderLifecycle(job.orderLifecycleStatus);
+      const replacedIds = new Set<string>();
       let nextSortOrder = await getNextSortOrder(targetJobId);
       for (const item of items) {
+        const original =
+          canReplaceLines && item.replacesItemId && !replacedIds.has(item.replacesItemId)
+            ? job.items.find((row) => row.id === item.replacesItemId)
+            : undefined;
+        if (original) {
+          replacedIds.add(original.id);
+          const properties = propertiesWithCarriedNote(original.customData, item.properties);
+          const pid = item.lineMeta?.productId?.trim();
+          const sku = item.lineMeta?.sku?.trim();
+          await prisma.drawingJob.deleteMany({ where: { jobItemId: original.id } });
+          await prisma.jobItem.update({
+            where: { id: original.id },
+            data: {
+              variantId: item.variantId,
+              quantity: item.quantity,
+              priceSnapshot: item.priceSnapshot,
+              // A different variant must not keep the old line's cached names.
+              variantSnapshot: variantSnapshotFromCartItem(item) ?? Prisma.DbNull,
+              orderLineCapture: orderLineCaptureJson(item),
+              catalogProductId: pid || null,
+              catalogSku: sku || null,
+              customData: properties
+                ? (properties as Prisma.InputJsonValue)
+                : Prisma.DbNull,
+            },
+          });
+          const mirrorErr = await mirrorLineFilesOrResponse(
+            shop,
+            original.id,
+            properties,
+          );
+          if (mirrorErr) return mirrorErr;
+          await enqueueDrawingJob(original.id, shop, properties);
+          continue;
+        }
         const created = await prisma.jobItem.create({
           data: {
             jobId: targetJobId,
@@ -1076,6 +1170,7 @@ async function saveJobAction(request: Request) {
         jobId: targetJobId,
         jobName: jobForNotify.name,
         headline: "Your order has been saved!",
+        skipEmail: payload.orderNow === true,
         poNumber,
         jobPurchaseOrderNumber: jobForNotify.purchaseOrderNumber,
         companyName,

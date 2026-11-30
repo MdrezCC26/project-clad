@@ -10,10 +10,10 @@ Project Clad is a **Shopify embedded app** plus **storefront integrations** for 
 
 Signed-in staff use the embedded app (`/app/*`) to:
 
-- **Home** — Entry point with quick link to the Z-Bars addon page.
-- **Z-Bars addon** — Simple featured page (demo / marketing surface).
+- **Home** — Redirects to the order queue.
 - **Work orders** — List all jobs across projects with Shopify variant context; update **work order status** (`unread` → `in_progress` → `complete`), with guards after payment. Can sync **live variant prices** from Shopify for display.
-- **Gauge catalog** — Configure **per-gauge master pricing** and material thickness (`GaugeConfig`). **Record baselines** and **push proportional price updates** to Shopify variants tagged with the app’s gauge metafield (`GaugeConfig` drives `value × girth × length` style pricing in the storefront APIs).
+- **Move & merge** — Move orders (any status) between projects, or merge one project into another and delete the first. Orders keep their number, lines, Shopify links, approvals and history.
+- Per-gauge pricing rates (`GaugeConfig`, `value × girth × length`) are still read by the storefront price APIs; there is no admin page for them any more (the old Gauge catalog page that pushed rates to Shopify variant prices was removed).
 - **Settings** — Shop-level configuration, including:
   - **App admins** (customer IDs) and **global staff emails** for elevated storefront access.
   - **Storefront branding** (logo, background logo) from theme media.

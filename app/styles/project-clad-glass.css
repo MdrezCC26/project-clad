@@ -1,0 +1,5315 @@
+/*
+ * Project Clad — Glass Steel storefront styles.
+ *
+ * Mirrors the Glass Steel Shopify theme (DESIGN.md in the theme repo): frosted glass over a
+ * slate graphite surface, frost text, ice accent used only as punctuation (hover, focus,
+ * hairlines, washes), Archivo display type and Radio Canada Big body type, pill buttons,
+ * 1.25rem cards.
+ *
+ * Rules for this file:
+ *  - Pages that load this file must NOT load project-clad-proxy.css. Nothing here fights it.
+ *  - No !important. Specificity stays flat: one class, occasionally scoped by a state class.
+ *  - Colours come from the tokens below. Glass fills are on-surface at low opacity.
+ *  - backdrop-filter is reserved for the header and single large panels. Repeated tiles get a
+ *    plain translucent fill — blurring dozens of cards makes scrolling janky on phones.
+ *  - Motion is opacity/border/colour only, gated behind prefers-reduced-motion.
+ *
+ * Pages migrated so far: projects list (/apps/project-clad/projects), project detail
+ * (/apps/project-clad/project).
+ */
+
+/* ============================================================================ tokens */
+
+:root {
+  /* Same names and values as the theme's settings (config/settings_data.json). */
+  --color-surface: #1b222c;
+  --color-surface-secondary: #252e3a;
+  --color-on-surface: #edf1f5;
+  --color-on-surface-secondary: #a7b2bf;
+  --color-border: rgb(237 241 245 / 0.14);
+  --color-accent: #e5484d;
+  --color-interactive: #edf1f5;
+  --color-interactive-text: #000;
+  --color-warning: #f2b14c; /* dark-surface tuned: ≥7:1 on slate */
+  --color-critical: #ff7a7a;
+  --color-success: #5fd49a;
+  --color-progress: #ef4a5a; /* maple red, per the projects-list mockup */
+  --color-brand-red: #c62828; /* "New project" / "Create project" (toolbar mockups F/G) */
+
+  --radius-sm: 0.25rem;
+  --radius-button: 9999px;
+  --radius-card: 1.25rem;
+  --radius-input: 0.5rem;
+
+  --font-body: "Radio Canada Big", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-heading: "Archivo", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace;
+
+  --ease-ui: cubic-bezier(0.16, 1, 0.3, 1);
+  --spacing-page: 80rem;
+  --spacing-margin: max(1rem, env(safe-area-inset-left, 0px), env(safe-area-inset-right, 0px));
+  --spacing-touch-target: 2.75rem;
+  --shadow-lg: 0 10px 15px -3px rgb(0 0 0 / 0.25), 0 4px 6px -4px rgb(0 0 0 / 0.25);
+
+  /* Glass recipes (theme: bg-on-surface/[0.04–0.12], border-on-surface/15). */
+  --glass-fill: rgb(237 241 245 / 0.04);
+  --glass-fill-raised: rgb(237 241 245 / 0.07);
+  --glass-edge: rgb(237 241 245 / 0.15);
+  --glass-edge-soft: rgb(237 241 245 / 0.12);
+  --glass-sheen: linear-gradient(135deg, rgb(237 241 245 / 0.12), rgb(237 241 245 / 0.03));
+
+  color-scheme: dark;
+}
+
+/* The live Glass Steel footer measures 1200px of content inside its 80rem frame, i.e. a 40px page
+   margin (screenshot, Nov 2026). Phones keep the 1rem gutter. */
+@media (min-width: 640px) {
+  :root {
+    --spacing-margin: max(2.5rem, env(safe-area-inset-left, 0px), env(safe-area-inset-right, 0px));
+  }
+}
+
+/* ============================================================================ base */
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+  /* Same page scrollbar as the Horizon storefront (base.css: html scrollbar-width thin). A
+     wider default scrollbar narrows the viewport, so the centred header bar sat ~2px left of
+     the storefront's and visibly jumped when moving between the two. */
+  scrollbar-width: thin;
+  scrollbar-color: rgb(237 241 245 / 0.4) var(--color-surface);
+}
+
+/* scrollbar-color is inherited, and once an element has it Chrome ignores that element's
+   ::-webkit-scrollbar styles — the comment timeline's thin bar fell back to the wide default
+   with arrows. The viewport scrollbar reads <html> only, so reset it for everything below. */
+body {
+  scrollbar-color: auto;
+}
+
+body {
+  margin: 0;
+  min-height: 100svh;
+  background-color: var(--color-surface);
+  /* Soft ice wash at the top, like the theme's radial accent washes. */
+  background-image: radial-gradient(
+    ellipse 70% 40% at 15% 0%,
+    rgb(143 220 255 / 0.08),
+    transparent 70%
+  );
+  background-repeat: no-repeat;
+  color: var(--color-on-surface);
+  font-family: var(--font-body);
+  font-size: 1rem;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+img,
+svg {
+  display: block;
+  max-width: 100%;
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+
+a {
+  color: inherit;
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}
+
+.project-clad-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* ============================================================================ page shell */
+
+.project-clad-page {
+  display: flex;
+  flex-direction: column;
+  min-height: 100svh;
+}
+
+.project-clad-container {
+  flex: 1 0 auto;
+  width: 100%;
+  max-width: var(--spacing-page);
+  margin-inline: auto;
+  padding: 2rem var(--spacing-margin) 4rem;
+}
+
+/* Card-link navigation fades the content while the next page loads (projects-page-nav.js).
+   Content is never hidden waiting for JS to add an "enter" class. */
+@media (prefers-reduced-motion: no-preference) {
+  .project-clad-container,
+  .pc-gs-footer {
+    transition: opacity 160ms var(--ease-ui);
+  }
+  body.project-clad-leaving .project-clad-container,
+  body.project-clad-leaving .pc-gs-footer {
+    opacity: 0.4;
+  }
+}
+
+/* ============================================================================ header */
+/* Markup: components/GlassSteelHeader.tsx — a copy of the theme's layout/theme.liquid header.
+   Measurements are the theme's Tailwind classes, so the bar sits in exactly the same place:
+   wrapper  sticky top-0 z-40 px-margin pt-3
+   bar      min-h-16 px-2 sm:px-4 py-2 max-w-page rounded-card border-on-surface/15
+            bg-linear-to-br from-on-surface/12 to-on-surface/[0.03] bg-surface/40 shadow-lg
+            backdrop-blur-2xl backdrop-saturate-150
+   logo     h-7 sm:h-10
+   nav      hidden lg:flex flex-1 gap-x-8 gap-y-2 mx-8, links text-sm
+   icons    size-touch-target (44px), 20px glyphs, hover:opacity-70 */
+
+.pc-gs-header {
+  position: sticky;
+  top: 0;
+  z-index: 40;
+  padding: 0.75rem var(--spacing-margin) 0;
+  pointer-events: none;
+}
+
+.pc-gs-header__bar {
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  max-width: var(--spacing-page);
+  min-height: 4rem;
+  margin-inline: auto;
+  padding: 0.5rem;
+  border: 1px solid var(--glass-edge);
+  border-radius: var(--radius-card);
+  /* 70% like the Horizon Glass V6 bar (raised from the theme's 40% so it reads as frosted). */
+  background-color: rgb(27 34 44 / 0.7);
+  background-image: linear-gradient(to bottom right, rgb(237 241 245 / 0.12), rgb(237 241 245 / 0.03));
+  box-shadow: 0 10px 15px -3px rgb(0 0 0 / 0.1), 0 4px 6px -4px rgb(0 0 0 / 0.1);
+  -webkit-backdrop-filter: blur(40px) saturate(1.5);
+  backdrop-filter: blur(40px) saturate(1.5);
+}
+
+/* Storefront theme is now Horizon Glass V6: its bar row pads by --page-margin 1rem (logo ~18px
+   from the bar edge, cart icon centre ~37px from the right edge). Measured from the storefront
+   preview, Nov 30 2026 — re-measure if the theme header changes. */
+@media (min-width: 640px) {
+  .pc-gs-header__bar {
+    /* 1rem read ~1.6px wide on both sides next to the storefront (logo and cart icon). */
+    padding-inline: 0.9rem;
+  }
+}
+
+.pc-gs-header__start,
+.pc-gs-header__end {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+}
+
+.pc-gs-header__start {
+  gap: 0.5rem;
+}
+
+.pc-gs-header__icon-btn {
+  position: relative;
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: var(--spacing-touch-target);
+  height: var(--spacing-touch-target);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--color-on-surface);
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.pc-gs-icon {
+  width: 1.25rem;
+  height: 1.25rem;
+}
+
+.pc-gs-header__menu-btn {
+  margin-inline-start: -0.5rem;
+}
+
+@media (min-width: 1024px) {
+  .pc-gs-header__menu-btn {
+    display: none;
+  }
+}
+
+.pc-gs-header__logo {
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+  color: var(--color-on-surface);
+  font-size: 1.125rem;
+  font-weight: 500;
+  text-decoration: none;
+  border-radius: var(--radius-sm);
+}
+
+.pc-gs-header__logo-img {
+  width: auto;
+  height: 1.75rem;
+}
+
+@media (min-width: 640px) {
+  .pc-gs-header__logo-img {
+    /* Storefront logo measured ~1% wider than 2.5rem (Nov 30 2026). */
+    height: 2.53rem;
+  }
+}
+
+/* Signed-in avatar (theme: shopify-account signed-in avatar, 1.75rem, interactive colours). */
+.pc-gs-header__avatar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.75rem;
+  height: 1.75rem;
+  border-radius: 9999px;
+  background: var(--color-interactive);
+  color: var(--color-interactive-text);
+  font-size: 0.875rem;
+  font-weight: 600;
+  line-height: 1;
+}
+
+.pc-gs-header__cart-icon {
+  position: relative;
+  display: inline-flex;
+}
+
+/* Horizon header action icons are --icon-size-md (22px), not the 20px base icon size. */
+.pc-gs-header__end .pc-gs-icon {
+  width: 1.375rem;
+  height: 1.375rem;
+}
+
+/* Horizon's cart bubble: 20px, centred ~9.5px right / 7.5px above the icon centre
+   (header-actions.liquid: top 4.5px, right 2.5px inside the 44px action), and the cart glyph
+   gets a donut cut-out where the bubble sits. */
+.pc-gs-header__cart-icon:has(> .pc-gs-header__cart-badge:not([hidden])) .pc-gs-icon {
+  -webkit-mask: radial-gradient(22px at 20.5px 3.5px, transparent 45.45%, #fff 45.45%);
+  mask: radial-gradient(22px at 20.5px 3.5px, transparent 45.45%, #fff 45.45%);
+}
+
+.pc-gs-header__cart-badge {
+  position: absolute;
+  top: -6.5px;
+  left: 10.5px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 1.25rem;
+  height: 1.25rem;
+  padding: 0 0.25rem;
+  border-radius: 9999px;
+  background: var(--color-interactive);
+  color: var(--color-interactive-text);
+  font-size: 0.75rem;
+  font-weight: 500;
+  line-height: 1;
+}
+
+.pc-gs-header__cart-badge[hidden] {
+  display: none;
+}
+
+@media (hover: hover) {
+  .pc-gs-header__icon-btn:hover,
+  .pc-gs-nav__link:hover {
+    opacity: 0.7;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .pc-gs-header__icon-btn,
+  .pc-gs-nav__link {
+    transition: opacity 150ms var(--ease-ui), transform 150ms var(--ease-ui);
+  }
+  .pc-gs-header__icon-btn:active {
+    transform: scale(0.97);
+  }
+}
+
+/* Desktop menu. */
+.pc-gs-nav {
+  display: none;
+}
+
+@media (min-width: 1024px) {
+  .pc-gs-nav {
+    display: flex;
+    flex: 1 1 auto;
+    flex-wrap: wrap;
+    align-items: center;
+    min-width: 0;
+    /* Horizon menu: ~23px between links, ~26px from the logo (Nov 30 2026 storefront). */
+    gap: 0.5rem 1.4rem;
+    margin-inline: 1.4rem;
+    /* Storefront menu text sits ~1.5px higher in the bar. */
+    transform: translateY(-1.5px);
+  }
+}
+
+.pc-gs-nav__list {
+  display: contents;
+}
+
+.pc-gs-nav__item {
+  display: block;
+  margin: 0;
+  list-style: none;
+}
+
+.pc-gs-nav__link {
+  flex-shrink: 0;
+  color: var(--color-on-surface);
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+  text-decoration: none;
+  white-space: nowrap;
+  border-radius: var(--radius-sm);
+}
+
+.pc-gs-nav__item--dropdown {
+  position: relative;
+}
+
+.pc-gs-nav__disclosure {
+  position: absolute;
+  inset-inline-start: 100%;
+  inset-block-start: 50%;
+  transform: translateY(-50%);
+  margin-inline-start: 2px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 4px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: inherit;
+  cursor: pointer;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.pc-gs-nav__disclosure:focus-visible {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+@media (hover: none) {
+  .pc-gs-nav__disclosure {
+    opacity: 1;
+    pointer-events: auto;
+  }
+}
+
+.pc-gs-chevron {
+  display: block;
+  width: 0.75rem;
+  height: 0.75rem;
+}
+
+.pc-gs-nav__disclosure[aria-expanded="true"] .pc-gs-chevron {
+  transform: rotate(180deg);
+}
+
+.pc-gs-nav__dropdown {
+  position: absolute;
+  top: 100%;
+  inset-inline-start: -13px;
+  z-index: 50;
+  padding-block-start: 10px;
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(-4px);
+  pointer-events: none;
+}
+
+@media (hover: hover) {
+  .pc-gs-nav__item--dropdown:hover .pc-gs-nav__dropdown {
+    opacity: 1;
+    visibility: visible;
+    transform: translateY(0);
+    pointer-events: auto;
+  }
+}
+
+.pc-gs-nav__item--dropdown[data-open] .pc-gs-nav__dropdown {
+  opacity: 1;
+  visibility: visible;
+  transform: translateY(0);
+  pointer-events: auto;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .pc-gs-nav__dropdown {
+    transition: opacity 150ms var(--ease-ui), transform 150ms var(--ease-ui), visibility 150ms;
+  }
+  .pc-gs-chevron {
+    transition: transform 150ms var(--ease-ui);
+  }
+}
+
+.pc-gs-nav__dropdown-inner {
+  display: grid;
+  grid-template-columns: minmax(120px, max-content);
+  min-width: 120px;
+  max-width: calc(100vw - 2rem);
+  margin: 0;
+  padding: 16px;
+  list-style: none;
+  border-radius: 0.75rem;
+  background: var(--color-surface);
+  box-shadow: 0 4px 6px -1px rgb(0 0 0 / 0.1), 0 2px 4px -2px rgb(0 0 0 / 0.1);
+}
+
+.pc-gs-nav__dropdown-link {
+  display: flex;
+  padding: 3px 0;
+  color: var(--color-on-surface);
+  font-size: 0.875rem;
+  font-weight: 500;
+  line-height: 1.35;
+  text-decoration: none;
+  white-space: nowrap;
+  border-radius: var(--radius-sm);
+}
+
+@media (hover: hover) {
+  .pc-gs-nav__dropdown-inner:hover .pc-gs-nav__dropdown-link:not(:hover) {
+    opacity: 0.6;
+  }
+}
+
+/* Mobile drawer (theme: left drawer, surface background, 52px header, text-xl links). */
+.pc-gs-drawer {
+  position: fixed;
+  inset: 0 auto 0 0;
+  width: min(88vw, 400px);
+  max-width: none;
+  height: 100dvh;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-inline-end: 1px solid var(--color-border);
+  background: var(--color-surface);
+  color: var(--color-on-surface);
+}
+
+.pc-gs-drawer::backdrop {
+  background: rgb(0 0 0 / 0.5);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .pc-gs-drawer[open] {
+    animation: pc-gs-drawer-in 280ms var(--ease-ui);
+  }
+  .pc-gs-drawer[open]::backdrop {
+    animation: pc-gs-fade-in 280ms var(--ease-ui);
+  }
+}
+
+@keyframes pc-gs-drawer-in {
+  from {
+    transform: translateX(-100%);
+  }
+}
+
+@keyframes pc-gs-fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+.pc-gs-drawer__panel {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  overflow-y: auto;
+}
+
+.pc-gs-drawer__head {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  min-height: 52px;
+  padding: 0.25rem 1rem;
+}
+
+.pc-gs-drawer__list,
+.pc-gs-drawer__sublist {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.pc-gs-drawer__list {
+  padding: 0 1.5rem 2rem;
+}
+
+.pc-gs-drawer__link {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.75rem 0;
+  color: var(--color-on-surface);
+  font-size: 1.25rem;
+  text-decoration: none;
+  cursor: pointer;
+  list-style: none;
+  border-radius: var(--radius-sm);
+}
+
+.pc-gs-drawer__link::-webkit-details-marker {
+  display: none;
+}
+
+.pc-gs-drawer__link .pc-gs-chevron {
+  width: 1rem;
+  height: 1rem;
+  color: var(--color-on-surface-secondary);
+}
+
+.pc-gs-drawer__group[open] > .pc-gs-drawer__link .pc-gs-chevron {
+  transform: rotate(180deg);
+}
+
+.pc-gs-drawer__sublist {
+  padding: 0 0 0.5rem 1rem;
+}
+
+.pc-gs-drawer__sublink {
+  display: flex;
+  padding: 0.75rem 0;
+  color: var(--color-on-surface);
+  font-size: 1rem;
+  text-decoration: none;
+  border-radius: var(--radius-sm);
+}
+
+@media (hover: hover) {
+  .pc-gs-drawer__link:hover,
+  .pc-gs-drawer__sublink:hover {
+    opacity: 0.7;
+  }
+}
+
+html.pc-gs-scroll-lock {
+  overflow: hidden;
+}
+
+.pc-gs-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* ============================================================================ footer */
+
+/* Markup: components/GlassSteelFooter.tsx — the theme's footer block, minus its search panel.
+   footer  border-t bg-surface-secondary + bg-radial-[at_10%_0%] from-accent/12 to-transparent to-50%
+   inner   max-w-page px-margin pt-16 pb-8 text-sm flex-col gap-10
+   brand   flex-col gap-5; logo 52px; statement text-lg max-w-md text-on-surface/80
+   sub     border-t pt-6 gap-3 text-xs text-on-surface-secondary, md: row / space-between */
+
+.pc-gs-footer {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  border-top: 1px solid var(--color-border);
+  background-color: var(--color-surface-secondary);
+  background-image: radial-gradient(at 10% 0%, rgb(143 220 255 / 0.12), transparent 50%);
+}
+
+.pc-gs-footer__inner {
+  display: flex;
+  flex-direction: column;
+  gap: 2.5rem;
+  width: 100%;
+  max-width: var(--spacing-page);
+  margin-inline: auto;
+  padding: 4rem var(--spacing-margin) 2rem;
+  font-size: 0.875rem;
+}
+
+.pc-gs-footer__brand {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1.25rem;
+}
+
+.pc-gs-footer__logo {
+  display: inline-flex;
+  align-items: center;
+  color: var(--color-on-surface);
+  font-size: 1.125rem;
+  font-weight: 500;
+  text-decoration: none;
+  border-radius: var(--radius-sm);
+}
+
+.pc-gs-footer__logo-img {
+  width: auto;
+  height: 52px;
+}
+
+.pc-gs-footer__statement {
+  max-width: 28rem;
+  margin: 0;
+  color: rgb(237 241 245 / 0.8);
+  font-size: 1.125rem;
+  line-height: 1.75rem;
+  text-wrap: pretty;
+}
+
+.pc-gs-footer__sub {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  padding-top: 1.5rem;
+  border-top: 1px solid var(--color-border);
+  color: var(--color-on-surface-secondary);
+  font-size: 0.75rem;
+  line-height: 1rem;
+}
+
+@media (min-width: 768px) {
+  .pc-gs-footer__sub {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  /* The live theme's policy row measures ~52px tall (44px touch targets plus inline line-box
+     space); match it so the © / policies / Powered by line sits at the same height. */
+  .pc-gs-footer__sub > nav {
+    display: flex;
+    align-items: center;
+    min-height: 3.25rem;
+  }
+}
+
+.pc-gs-footer__copy {
+  margin: 0;
+}
+
+.pc-gs-footer__policies {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.pc-gs-footer__link {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--spacing-touch-target);
+  color: var(--color-on-surface-secondary);
+  text-decoration: none;
+  border-radius: var(--radius-sm);
+}
+
+.pc-gs-footer__copy .pc-gs-footer__link {
+  min-height: 0;
+}
+
+.pc-gs-footer__link:hover {
+  color: var(--color-on-surface);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .pc-gs-footer__link {
+    transition: color 150ms var(--ease-ui);
+  }
+}
+
+/* ============================================================================ shared controls */
+
+/* Primary pill (theme .button-primary: frost fill, black label, darkens on hover). */
+.project-clad-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  min-height: 3rem;
+  padding: 0 1.75rem;
+  border: 1px solid transparent;
+  border-radius: var(--radius-button);
+  background: var(--color-interactive);
+  color: var(--color-interactive-text);
+  font-size: 0.875rem;
+  font-weight: 500;
+  letter-spacing: 0.14em;
+  line-height: 1;
+  text-transform: uppercase;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+@media (hover: hover) {
+  .project-clad-button:hover {
+    background: color-mix(in oklab, var(--color-interactive) 85%, black);
+  }
+}
+
+.project-clad-button:disabled,
+.project-clad-button[aria-disabled="true"] {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .project-clad-button {
+    transition:
+      background-color 150ms var(--ease-ui),
+      border-color 150ms var(--ease-ui),
+      color 150ms var(--ease-ui),
+      transform 150ms var(--ease-ui);
+  }
+  .project-clad-button:active:not(:disabled) {
+    transform: scale(0.97);
+  }
+}
+
+/* Generic glass card (empty states and the like). */
+.project-clad-card {
+  border: 1px solid var(--glass-edge);
+  border-radius: var(--radius-card);
+  background: var(--glass-sheen);
+  padding: 1.5rem;
+}
+
+.project-clad-muted {
+  margin: 0;
+  color: var(--color-on-surface-secondary);
+}
+
+/* Inline text button that reads as a link. */
+.project-clad-hidden-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--color-on-surface);
+  text-underline-offset: 0.2em;
+  cursor: pointer;
+  border-radius: var(--radius-sm);
+}
+
+.project-clad-hidden-link:hover {
+  color: var(--color-accent);
+}
+
+/* ============================================================================ projects list */
+/* Route: apps.project-clad.projects.tsx.
+   Heading row + toolbar follow mockups F (desktop) and G (mobile), Nov 2026:
+   desktop  "Projects" 44px + inline counts; one glass bar (18px radius, 8px padding) holding
+            search well, segmented Filter, divider, segmented Sort — wells are black/25 with
+            12px radius, buttons 40px tall, active = white/14 + semibold.
+   mobile   title 32px, counts on their own line, glass search + glass Sort button (menu),
+            Filter as outline pills (active = frost fill). */
+
+.pc-ptop {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  margin-bottom: 1.5rem;
+}
+
+.pc-ptop__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.5rem 2.25rem;
+}
+
+.pc-ptop__title {
+  margin: 0;
+  font-family: var(--font-heading);
+  font-size: 2.75rem;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: -0.02em;
+}
+
+.pc-ptop__stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1.75rem;
+  margin: 0;
+  color: var(--color-on-surface-secondary);
+  font-size: 0.875rem;
+}
+
+.pc-ptop__stat b {
+  margin-right: 0.375rem;
+  color: var(--color-on-surface);
+  font-family: var(--font-heading);
+  font-size: 1.375rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.pc-ptop__stat--approvals b {
+  color: var(--color-warning);
+}
+
+/* projects-filters.js toggles --dim as the filtered total hits zero. */
+.pc-ptop__stat--approvals.project-clad-projects-summary__stat--dim {
+  display: none;
+}
+
+/* "New project" (mockup F: #C62828, 48px, 14px radius, 600 weight). */
+.pc-ptop__new {
+  display: inline-flex;
+  align-items: center;
+  align-self: center;
+  gap: 0.5rem;
+  height: 3rem;
+  margin-inline-start: auto;
+  padding: 0 1.375rem;
+  border: 0;
+  border-radius: 0.875rem;
+  background: var(--color-brand-red);
+  color: #fff;
+  font-size: 0.9375rem;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+@media (hover: hover) {
+  .pc-ptop__new:hover {
+    background: color-mix(in oklab, var(--color-brand-red) 88%, black);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .pc-ptop__new {
+    transition: background-color 150ms var(--ease-ui), transform 150ms var(--ease-ui);
+  }
+  .pc-ptop__new:active {
+    transform: scale(0.97);
+  }
+}
+
+.pc-ptop__new-label--short {
+  display: none;
+}
+
+/* The glass bar. */
+.pc-ptop__bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.5rem;
+  border: 1px solid rgb(237 241 245 / 0.12);
+  border-radius: 1.125rem;
+  background: rgb(237 241 245 / 0.06);
+  -webkit-backdrop-filter: blur(18px);
+  backdrop-filter: blur(18px);
+}
+
+.pc-ptop__search-row {
+  display: flex;
+  flex: 1 1 16rem;
+  gap: 0.5rem;
+  min-width: 0;
+}
+
+.pc-ptop__search {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: 0.625rem;
+  min-width: 0;
+  height: 3rem;
+  padding: 0 1rem;
+  border: 1px solid transparent;
+  border-radius: 0.75rem;
+  background: rgb(0 0 0 / 0.25);
+  color: var(--color-on-surface-secondary);
+  cursor: text;
+}
+
+.pc-ptop__search svg {
+  flex: 0 0 auto;
+}
+
+.pc-ptop__search:focus-within {
+  border-color: var(--color-accent);
+  box-shadow: 0 0 0 3px rgb(229 72 77 / 0.18);
+}
+
+.pc-ptop__search-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  outline: none;
+  background: none;
+  color: var(--color-on-surface);
+  font-size: 1rem; /* 16px keeps iOS from zooming on focus */
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.pc-ptop__search-input::placeholder {
+  color: var(--color-on-surface-secondary);
+  opacity: 1;
+}
+
+.pc-ptop__search-input::-webkit-search-cancel-button {
+  filter: invert(1);
+  opacity: 0.6;
+}
+
+/* Segmented groups. */
+.pc-ptop__seg {
+  display: flex;
+  align-items: center;
+  padding: 4px;
+  border-radius: 0.75rem;
+  background: rgb(0 0 0 / 0.25);
+  font-size: 0.875rem;
+}
+
+.pc-ptop__seg-label {
+  padding: 0 0.625rem 0 0.75rem;
+  color: var(--color-on-surface-secondary);
+  font-size: 0.75rem;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+
+.pc-ptop__seg-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  height: 2.5rem;
+  padding: 0 1rem;
+  border: 0;
+  border-radius: 9px;
+  background: none;
+  color: rgb(237 241 245 / 0.8);
+  font-size: inherit;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.pc-ptop__seg--sort .pc-ptop__seg-btn {
+  padding: 0 0.875rem;
+}
+
+@media (hover: hover) {
+  .pc-ptop__seg-btn:hover {
+    background: rgb(237 241 245 / 0.06);
+    color: var(--color-on-surface);
+  }
+}
+
+.pc-ptop__seg-btn.is-active {
+  background: rgb(237 241 245 / 0.14);
+  color: #fff;
+  font-weight: 600;
+}
+
+.pc-ptop__badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 1.25rem;
+  height: 1.25rem;
+  padding: 0 0.375rem;
+  border-radius: 9999px;
+  background: rgb(242 177 76 / 0.18);
+  color: var(--color-warning);
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.pc-ptop__divider {
+  width: 1px;
+  height: 1.75rem;
+  background: rgb(237 241 245 / 0.12);
+}
+
+.pc-ptop__reset {
+  height: 2.5rem;
+  padding: 0 0.875rem;
+  border: 0;
+  border-radius: 9px;
+  background: none;
+  color: var(--color-on-surface-secondary);
+  font-size: 0.875rem;
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+  cursor: pointer;
+}
+
+.pc-ptop__reset:hover {
+  color: var(--color-on-surface);
+}
+
+/* The sort menu only exists on narrow screens. */
+.pc-ptop__sort-menu {
+  display: none;
+  position: relative;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .pc-ptop__seg-btn,
+  .pc-ptop__search,
+  .pc-ptop__menu-item {
+    transition:
+      background-color 150ms var(--ease-ui),
+      border-color 150ms var(--ease-ui),
+      box-shadow 150ms var(--ease-ui),
+      color 150ms var(--ease-ui);
+  }
+}
+
+/* When the bar wraps, a divider would strand at the start of a line. */
+@media (max-width: 1199px) {
+  .pc-ptop__divider {
+    display: none;
+  }
+}
+
+/* Mobile (mockup G). */
+@media (max-width: 767px) {
+  .pc-ptop {
+    gap: 0.875rem;
+  }
+
+  .pc-ptop__head {
+    align-items: center;
+    gap: 0.875rem 1rem;
+  }
+
+  .pc-ptop__title {
+    font-size: 2rem;
+  }
+
+  .pc-ptop__stats {
+    order: 3;
+    flex-basis: 100%;
+    gap: 0.25rem 1.125rem;
+    font-size: 0.8125rem;
+  }
+
+  /* Mockup G: "New", 44px, 12px radius. The full label stays for screen readers. */
+  .pc-ptop__new {
+    gap: 0.375rem;
+    height: 2.75rem;
+    padding: 0 1rem;
+    border-radius: 0.75rem;
+    font-size: 0.875rem;
+  }
+
+  .pc-ptop__new-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+  }
+
+  .pc-ptop__new-label--short {
+    display: inline;
+  }
+
+  .pc-ptop__stat b {
+    margin-right: 0.25rem;
+    font-size: 1.125rem;
+  }
+
+  .pc-ptop__bar {
+    gap: 0.875rem 0.375rem;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: none;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+
+  .pc-ptop__search-row {
+    flex-basis: 100%;
+  }
+
+  .pc-ptop__search,
+  .pc-ptop__sort-btn {
+    height: 2.875rem;
+    padding: 0 0.875rem;
+    border: 1px solid rgb(237 241 245 / 0.12);
+    background: rgb(237 241 245 / 0.06);
+    -webkit-backdrop-filter: blur(18px);
+    backdrop-filter: blur(18px);
+  }
+
+  .pc-ptop__search {
+    gap: 0.5rem;
+  }
+
+  .pc-ptop__sort-menu {
+    display: block;
+  }
+
+  .pc-ptop__sort-btn {
+    display: flex;
+    align-items: center;
+    gap: 0.375rem;
+    border-radius: 0.75rem;
+    color: rgb(237 241 245 / 0.9);
+    font-size: 0.875rem;
+    white-space: nowrap;
+    list-style: none;
+    cursor: pointer;
+  }
+
+  .pc-ptop__sort-btn::-webkit-details-marker {
+    display: none;
+  }
+
+  .pc-ptop__sort-menu[open] .pc-ptop__sort-btn {
+    border-color: var(--color-accent);
+  }
+
+  .pc-ptop__sort-pop {
+    position: absolute;
+    top: calc(100% + 0.375rem);
+    right: 0;
+    z-index: 20;
+    display: flex;
+    flex-direction: column;
+    min-width: 10rem;
+    padding: 0.375rem;
+    border: 1px solid var(--glass-edge);
+    border-radius: 0.75rem;
+    background: var(--color-surface-secondary);
+    box-shadow: var(--shadow-lg);
+  }
+
+  .pc-ptop__menu-item {
+    height: 2.75rem;
+    padding: 0 0.75rem;
+    border: 0;
+    border-radius: 0.5rem;
+    background: none;
+    color: var(--color-on-surface);
+    font-size: 0.9375rem;
+    text-align: left;
+    cursor: pointer;
+  }
+
+  .pc-ptop__menu-item:hover {
+    background: rgb(237 241 245 / 0.06);
+  }
+
+  .pc-ptop__menu-item.is-active {
+    background: rgb(237 241 245 / 0.1);
+    font-weight: 600;
+  }
+
+  .pc-ptop__divider,
+  .pc-ptop__seg--sort {
+    display: none;
+  }
+
+  /* Filter / view groups become outline pills. */
+  .pc-ptop__seg--pills {
+    gap: 0.375rem;
+    padding: 0;
+    background: none;
+    font-size: 0.8125rem;
+  }
+
+  .pc-ptop__seg--pills .pc-ptop__seg-btn {
+    gap: 0.375rem;
+    height: 2.25rem;
+    padding: 0 0.875rem;
+    border: 1px solid rgb(237 241 245 / 0.16);
+    border-radius: 9999px;
+    color: rgb(237 241 245 / 0.9);
+  }
+
+  .pc-ptop__seg--pills .pc-ptop__seg-btn.is-active {
+    border-color: transparent;
+    background: var(--color-interactive);
+    color: var(--color-surface);
+  }
+
+  .pc-ptop__reset {
+    height: 2.25rem;
+    font-size: 0.8125rem;
+  }
+}
+
+/* "New project" dialog. Padding lives on the form so a click on the dialog element itself can
+   only be a backdrop click (the script closes on that). */
+.pc-newp {
+  width: min(32rem, calc(100vw - 2rem));
+  max-width: none;
+  padding: 0;
+  border: 1px solid var(--glass-edge);
+  border-radius: var(--radius-card);
+  background-color: var(--color-surface-secondary);
+  background-image: var(--glass-sheen);
+  color: var(--color-on-surface);
+  box-shadow: 0 25px 50px -12px rgb(0 0 0 / 0.5);
+}
+
+.pc-newp::backdrop {
+  background: rgb(10 14 20 / 0.6);
+  -webkit-backdrop-filter: blur(4px);
+  backdrop-filter: blur(4px);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .pc-newp[open] {
+    animation: pc-newp-in 200ms var(--ease-ui);
+  }
+  .pc-newp[open]::backdrop {
+    animation: pc-gs-fade-in 200ms var(--ease-ui);
+  }
+}
+
+@keyframes pc-newp-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.98);
+  }
+}
+
+.pc-newp__form {
+  display: grid;
+  gap: 1.25rem;
+  padding: 1.75rem;
+}
+
+.pc-newp__title {
+  margin: 0;
+  font-family: var(--font-heading);
+  font-size: 1.5rem;
+  font-weight: 700;
+  line-height: 1.1;
+  letter-spacing: -0.015em;
+}
+
+.pc-newp__sub {
+  margin: 0.375rem 0 0;
+  color: var(--color-on-surface-secondary);
+  font-size: 0.9375rem;
+}
+
+.pc-newp__error {
+  margin: 0;
+  padding: 0.625rem 0.875rem;
+  border: 1px solid rgb(255 122 122 / 0.35);
+  border-radius: 0.5rem;
+  background: rgb(255 122 122 / 0.1);
+  color: var(--color-critical);
+  font-size: 0.875rem;
+}
+
+.pc-newp__row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1rem;
+}
+
+.pc-newp__field {
+  display: grid;
+  gap: 0.4rem;
+  min-width: 0;
+}
+
+.pc-newp__label {
+  color: var(--color-on-surface-secondary);
+  font-size: 0.75rem;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+
+.pc-newp__optional {
+  margin-left: 0.25rem;
+  letter-spacing: 0;
+  text-transform: none;
+  opacity: 0.75;
+}
+
+.pc-newp__input {
+  width: 100%;
+  height: 3rem;
+  padding: 0 1rem;
+  border: 1px solid var(--glass-edge);
+  border-radius: 0.75rem;
+  background: rgb(0 0 0 / 0.25);
+  color: var(--color-on-surface);
+  font-size: 1rem;
+}
+
+.pc-newp__input:focus {
+  outline: none;
+  border-color: var(--color-accent);
+  box-shadow: 0 0 0 3px rgb(229 72 77 / 0.18);
+}
+
+.pc-newp__actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.75rem;
+  margin-top: 0.25rem;
+}
+
+.pc-newp__cancel,
+.pc-newp__submit {
+  height: 3rem;
+  padding: 0 1.375rem;
+  border-radius: 0.875rem;
+  font-size: 0.9375rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.pc-newp__cancel {
+  border: 1px solid var(--glass-edge);
+  background: none;
+  color: var(--color-on-surface);
+}
+
+.pc-newp__submit {
+  border: 0;
+  background: var(--color-brand-red);
+  color: #fff;
+}
+
+@media (hover: hover) {
+  .pc-newp__cancel:hover {
+    border-color: var(--color-accent);
+  }
+  .pc-newp__submit:hover {
+    background: color-mix(in oklab, var(--color-brand-red) 88%, black);
+  }
+}
+
+.pc-newp__submit:disabled {
+  opacity: 0.7;
+  cursor: progress;
+}
+
+@media (max-width: 599px) {
+  .pc-newp__form {
+    padding: 1.25rem;
+  }
+  .pc-newp__row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .pc-newp__actions > * {
+    flex: 1 1 0;
+  }
+}
+
+/* Project list — condensed table (mockup Nov 2026). One glass panel, a header row, one row per
+   project. The project name link stretches over its row, so the whole row opens the project.
+   Below 900px each row stacks into a compact card and the header row is hidden. */
+
+.pc-plist {
+  --pc-plist-cols: minmax(0, 2.2fr) minmax(0, 1.2fr) minmax(0, 1.2fr) minmax(9rem, 2fr)
+    minmax(6.5rem, 1fr) 6.25rem 2.5rem;
+  overflow: hidden;
+  border: 1px solid var(--glass-edge);
+  border-radius: var(--radius-card);
+  background: var(--glass-fill);
+}
+
+.pc-plist__row {
+  position: relative;
+  display: grid;
+  grid-template-columns: var(--pc-plist-cols);
+  align-items: center;
+  column-gap: 1.5rem;
+  min-height: 3.5rem;
+  padding: 0.5rem 1.25rem 0.5rem 1.5rem;
+}
+
+.pc-plist__body > .pc-plist__row {
+  border-top: 1px solid var(--color-border);
+}
+
+.pc-plist__row--head {
+  min-height: 3rem;
+}
+
+.pc-plist__th {
+  color: var(--color-on-surface-secondary);
+  font-size: 0.75rem;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.pc-plist__cell {
+  min-width: 0;
+}
+
+/* Project: name + #, one line. */
+.pc-plist__cell--project {
+  display: flex;
+  align-items: baseline;
+  gap: 0.625rem;
+}
+
+.pc-plist__name {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--color-on-surface);
+  font-family: var(--font-heading);
+  font-size: 1.0625rem;
+  font-weight: 700;
+  line-height: 1.25;
+  letter-spacing: -0.01em;
+  text-decoration: none;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Stretch the link over the row. Interactive cells (the approval button) sit above it. */
+.pc-plist__name::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+}
+
+.pc-plist__name:focus-visible {
+  outline: none;
+}
+
+.pc-plist__name:focus-visible::after {
+  outline: 2px solid var(--color-accent);
+  outline-offset: -2px;
+  border-radius: inherit;
+}
+
+.pc-plist__po,
+.pc-plist__date {
+  font-family: var(--font-mono);
+  color: var(--color-on-surface-secondary);
+  font-size: 0.75rem;
+  white-space: nowrap;
+}
+
+.pc-plist__date {
+  font-size: 0.8125rem;
+}
+
+.pc-plist__label {
+  display: none;
+}
+
+.pc-plist__text {
+  display: block;
+  overflow: hidden;
+  color: rgb(237 241 245 / 0.9);
+  font-size: 0.9375rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Delivery: progress bar + count. */
+.pc-plist__cell--delivery {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.pc-plist__bar {
+  position: relative;
+  flex: 1 1 auto;
+  height: 0.375rem;
+  overflow: hidden;
+  border-radius: 9999px;
+  background: rgb(237 241 245 / 0.1);
+}
+
+.pc-plist__bar-fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  border-radius: inherit;
+  background: var(--color-progress);
+}
+
+.pc-plist__count {
+  flex: 0 0 auto;
+  min-width: 3.5ch;
+  font-size: 0.875rem;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+/* Approvals. */
+.pc-plist__cell--approvals {
+  position: relative;
+  z-index: 1; /* above the row link so the Confirming button is clickable */
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.375rem 0.5rem;
+  font-size: 0.9375rem;
+}
+
+.pc-plist__none {
+  color: var(--color-on-surface-secondary);
+}
+
+.pc-plist__pending {
+  color: var(--color-warning);
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.pc-plist__approval-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.375rem;
+}
+
+.pc-plist__chip {
+  display: inline-flex;
+  align-items: center;
+  min-height: 1.625rem;
+  padding: 0 0.625rem;
+  border: 1px solid var(--glass-edge);
+  border-radius: 9999px;
+  background: none;
+  color: var(--color-on-surface);
+  font-size: 0.6875rem;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.pc-plist__chip--confirming {
+  border-color: rgb(242 177 76 / 0.45);
+  background: rgb(242 177 76 / 0.1);
+  color: var(--color-warning);
+}
+
+button.pc-plist__chip {
+  cursor: pointer;
+}
+
+@media (hover: hover) {
+  button.pc-plist__chip:hover {
+    border-color: var(--color-warning);
+  }
+}
+
+button.pc-plist__chip:disabled {
+  opacity: 0.6;
+  cursor: progress;
+}
+
+.pc-plist__msg:empty {
+  display: none;
+}
+
+.pc-plist__msg {
+  color: var(--color-on-surface-secondary);
+  font-size: 0.75rem;
+}
+
+/* Arrow. */
+.pc-plist__cell--go {
+  justify-self: end;
+}
+
+.pc-plist__go {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.5rem;
+  height: 2.5rem;
+  border: 1px solid transparent;
+  border-radius: 0.75rem;
+  background: rgb(237 241 245 / 0.08);
+  color: var(--color-on-surface);
+}
+
+/* Row states. */
+.pc-plist__body > .pc-plist__row:hover {
+  background: rgb(237 241 245 / 0.04);
+}
+
+.pc-plist__body > .pc-plist__row:hover .pc-plist__go {
+  border-color: var(--color-accent);
+  color: var(--color-accent);
+}
+
+.pc-plist__row--confirming {
+  box-shadow: inset 3px 0 0 var(--color-warning);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .pc-plist__row,
+  .pc-plist__go {
+    transition:
+      background-color 150ms var(--ease-ui),
+      border-color 150ms var(--ease-ui),
+      color 150ms var(--ease-ui);
+  }
+}
+
+/* Narrow: stacked rows.
+   project  project  go
+   company  owner    owner
+   delivery delivery delivery
+   approvals created created */
+@media (max-width: 899px) {
+  .pc-plist__head {
+    display: none;
+  }
+
+  .pc-plist__body > .pc-plist__row:first-child {
+    border-top: 0;
+  }
+
+  .pc-plist__row {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+    grid-template-areas:
+      "project project go"
+      "company owner owner"
+      "delivery delivery delivery"
+      "approvals created created";
+    gap: 0.625rem 1rem;
+    padding: 0.875rem 1rem;
+  }
+
+  .pc-plist__cell--project {
+    grid-area: project;
+    align-self: center;
+  }
+  .pc-plist__cell--company {
+    grid-area: company;
+  }
+  .pc-plist__cell--owner {
+    grid-area: owner;
+  }
+  .pc-plist__cell--delivery {
+    grid-area: delivery;
+  }
+  .pc-plist__cell--approvals {
+    grid-area: approvals;
+  }
+  .pc-plist__cell--created {
+    grid-area: created;
+    justify-self: end;
+  }
+  .pc-plist__cell--go {
+    grid-area: go;
+  }
+
+  .pc-plist__label {
+    display: block;
+    margin-bottom: 0.125rem;
+    color: var(--color-on-surface-secondary);
+    font-size: 0.6875rem;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+  }
+
+  .pc-plist__text {
+    font-size: 0.875rem;
+  }
+}
+
+/* Pager under the list (built by projects-filters.js; hidden when there is one page). */
+.pc-pager {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem 1rem;
+  margin-top: 1.25rem;
+}
+
+.pc-pager[hidden] {
+  display: none;
+}
+
+.pc-pager__status {
+  margin: 0;
+  color: var(--color-on-surface-secondary);
+  font-size: 0.875rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.pc-pager__pages {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.pc-pager__btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 2.5rem;
+  height: 2.5rem;
+  padding: 0 0.625rem;
+  border: 0;
+  border-radius: 0.625rem;
+  background: rgb(237 241 245 / 0.06);
+  color: var(--color-on-surface);
+  font-size: 0.875rem;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+
+.pc-pager__btn--step {
+  font-size: 1.25rem;
+  line-height: 1;
+}
+
+@media (hover: hover) {
+  .pc-pager__btn:not(:disabled):not([aria-current]):hover {
+    background: rgb(237 241 245 / 0.12);
+  }
+}
+
+.pc-pager__btn[aria-current="page"] {
+  background: var(--color-interactive);
+  color: var(--color-surface);
+  font-weight: 600;
+}
+
+.pc-pager__btn:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.pc-pager__gap {
+  display: inline-flex;
+  justify-content: center;
+  min-width: 1.5rem;
+  color: var(--color-on-surface-secondary);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .pc-pager__btn {
+    transition: background-color 150ms var(--ease-ui), color 150ms var(--ease-ui);
+  }
+}
+
+@media (max-width: 599px) {
+  .pc-pager {
+    flex-direction: column;
+    justify-content: center;
+  }
+}
+
+.pc-pager__noscript {
+  margin-top: 1.25rem;
+  text-align: center;
+}
+
+/* ============================================================================ project detail */
+/* Route: apps.project-clad.project.tsx. Mockups H (desktop) and I (mobile), Nov 2026.
+   Page-owned classes are `pc-od-*`. Classes the page scripts look up (project-main.js,
+   pc-dirty-guard.js, project-orders-sort.js …) keep their `project-clad-*` names and are styled
+   here as they are — see the comments next to each block for which script needs what.
+
+   desktop  hero 64px title, 4-up facts bar, one toolbar bar, orders as glass cards (24px radius),
+            line tiles: # | 200px drawing | details | qty + price
+   mobile   34px title + edit icon, 2-up facts, line tiles stack, finance blocks stack */
+
+.pc-od {
+  display: flex;
+  flex-direction: column;
+  gap: 1.5rem;
+}
+
+/* `hidden` must win over any display a class below sets (search/filter rows, modal panels,
+   delivery tabs toggle it). Tripled attribute = specificity 0,3,0 without !important. */
+[hidden][hidden][hidden] {
+  display: none;
+}
+
+.pc-od-label {
+  margin: 0;
+  color: var(--color-on-surface-secondary);
+  font-size: 0.75rem;
+  font-weight: 500;
+  letter-spacing: 0.16em;
+  line-height: 1.4;
+  text-transform: uppercase;
+}
+
+/* ---------------------------------------------------------------- buttons (page scale) */
+
+.pc-od-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  min-height: 3rem;
+  padding: 0 1.25rem;
+  border: 1px solid transparent;
+  border-radius: 0.75rem;
+  background: none;
+  color: var(--color-on-surface);
+  font-size: 0.875rem;
+  font-weight: 600;
+  line-height: 1.1;
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.pc-od-btn--sm {
+  min-height: 2.25rem;
+  padding: 0 0.875rem;
+  border-radius: 0.625rem;
+  font-size: 0.8125rem;
+}
+
+.pc-od-btn--ghost {
+  border-color: rgb(237 241 245 / 0.22);
+}
+
+.pc-od-btn--quiet {
+  border-color: var(--glass-edge-soft);
+  background: rgb(237 241 245 / 0.06);
+  color: #dde3ea;
+  font-weight: 500;
+}
+
+.pc-od-btn--primary {
+  background: var(--color-interactive);
+  color: var(--color-interactive-text);
+}
+
+.pc-od-btn--brand {
+  background: var(--color-brand-red);
+  color: #fff;
+}
+
+.pc-od-btn--danger {
+  border-color: rgb(255 122 122 / 0.45);
+  color: var(--color-critical);
+}
+
+.pc-od-btn:disabled,
+.pc-od-btn[aria-disabled="true"] {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+@media (hover: hover) {
+  .pc-od-btn--ghost:hover,
+  .pc-od-btn--quiet:hover {
+    border-color: rgb(237 241 245 / 0.4);
+    background: rgb(237 241 245 / 0.08);
+  }
+  .pc-od-btn--primary:hover:not(:disabled) {
+    background: color-mix(in oklab, var(--color-interactive) 85%, black);
+  }
+  .pc-od-btn--brand:hover:not(:disabled) {
+    background: color-mix(in oklab, var(--color-brand-red) 88%, black);
+  }
+  .pc-od-btn--danger:hover:not(:disabled) {
+    border-color: var(--color-critical);
+    background: rgb(255 122 122 / 0.08);
+  }
+}
+
+.pc-od-icon-btn {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: var(--spacing-touch-target);
+  height: var(--spacing-touch-target);
+  padding: 0;
+  border: 1px solid rgb(237 241 245 / 0.2);
+  border-radius: 0.75rem;
+  background: none;
+  color: #dde3ea;
+  cursor: pointer;
+}
+
+@media (hover: hover) {
+  .pc-od-icon-btn:hover {
+    border-color: rgb(237 241 245 / 0.4);
+    color: var(--color-on-surface);
+  }
+}
+
+.pc-od-text-btn {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: #dde3ea;
+  font: inherit;
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+  cursor: pointer;
+}
+
+.pc-od-text-btn:hover {
+  color: var(--color-accent);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .pc-od-btn,
+  .pc-od-icon-btn {
+    transition:
+      background-color 150ms var(--ease-ui),
+      border-color 150ms var(--ease-ui),
+      color 150ms var(--ease-ui),
+      transform 150ms var(--ease-ui);
+  }
+  .pc-od-btn:active:not(:disabled),
+  .pc-od-icon-btn:active {
+    transform: scale(0.97);
+  }
+}
+
+/* Inputs on dark glass (mockup: rgba(0,0,0,.2) well, .14 edge, 10px radius, 44px tall). */
+.pc-od-input,
+.project-clad-order-finance__input {
+  width: 100%;
+  min-height: 2.75rem;
+  padding: 0 0.75rem;
+  border: 1px solid rgb(237 241 245 / 0.14);
+  border-radius: 0.625rem;
+  background: rgb(0 0 0 / 0.2);
+  color: var(--color-on-surface);
+  font-size: 0.9375rem;
+}
+
+.pc-od-input::placeholder,
+.project-clad-order-finance__input::placeholder {
+  color: #8d99a8;
+}
+
+.pc-od-input:focus,
+.project-clad-order-finance__input:focus {
+  border-color: var(--color-accent);
+  outline: none;
+}
+
+.pc-od-textarea {
+  min-height: 4.5rem;
+  padding: 0.625rem 0.75rem;
+  line-height: 1.5;
+  resize: vertical;
+}
+
+/* ---------------------------------------------------------------- banners */
+
+.pc-od-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem 1rem;
+  margin: 0 0 1rem;
+  padding: 0.875rem 1rem 0.875rem 1.125rem;
+  border: 1px solid;
+  border-radius: 0.875rem;
+}
+
+.pc-od-banner--error {
+  border-color: rgb(255 122 122 / 0.45);
+  background: rgb(255 122 122 / 0.08);
+}
+
+.pc-od-banner--warning {
+  border-color: rgb(242 177 76 / 0.4);
+  background: rgb(242 177 76 / 0.08);
+}
+
+.pc-od-banner--success {
+  border-color: rgb(95 212 154 / 0.4);
+  background: rgb(95 212 154 / 0.08);
+}
+
+.pc-od-banner__text {
+  flex: 1 1 18rem;
+  margin: 0;
+  font-size: 0.9375rem;
+  line-height: 1.5;
+}
+
+.pc-od-notice {
+  margin: 0;
+  color: var(--color-warning);
+  font-size: 0.875rem;
+}
+
+/* Project-level approval banner + per-order approve/reject row. */
+.project-clad-approval-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 0.5rem 0.75rem;
+}
+
+.project-clad-approval-btn {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.project-clad-approval-msg:empty {
+  display: none;
+}
+
+.project-clad-approval-buttons .project-clad-button {
+  min-height: 2.5rem;
+  padding: 0 1.25rem;
+}
+
+.project-clad-approval-buttons .project-clad-button:not(.project-clad-button--approve) {
+  border-color: rgb(237 241 245 / 0.22);
+  background: none;
+  color: var(--color-on-surface);
+}
+
+.project-clad-shared-via-company__card {
+  padding: 0.875rem 1.125rem;
+  border-radius: 0.875rem;
+}
+
+/* ---------------------------------------------------------------- hero */
+
+.pc-od-hero {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 1.5rem;
+  padding-top: 1.25rem;
+}
+
+.pc-od-hero__main {
+  min-width: 0;
+  flex: 1 1 28rem;
+}
+
+.pc-od-crumb {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.5rem;
+  color: var(--color-on-surface-secondary);
+  font-size: 0.8125rem;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+}
+
+.pc-od-crumb__link {
+  color: inherit;
+  text-decoration: none;
+}
+
+.pc-od-crumb__link:hover {
+  color: var(--color-on-surface);
+}
+
+.pc-od-crumb__back {
+  display: none;
+}
+
+.pc-od-crumb__here {
+  overflow: hidden;
+  color: #dde3ea;
+  font-size: 0.875rem;
+  letter-spacing: 0;
+  text-overflow: ellipsis;
+  text-transform: none;
+  white-space: nowrap;
+}
+
+.pc-od-hero__title-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.625rem;
+  margin-top: 0.75rem;
+}
+
+.pc-od-hero__title {
+  min-width: 0;
+  margin: 0;
+  font-family: var(--font-heading);
+  font-size: clamp(2.125rem, 1.2rem + 3.4vw, 4rem);
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  line-height: 1.02;
+  overflow-wrap: anywhere;
+}
+
+.pc-od-hero__edit-icon {
+  display: none;
+}
+
+.pc-od-hero__num {
+  margin: 0.625rem 0 0;
+  color: #8d99a8;
+  font-family: var(--font-mono);
+  font-size: 0.875rem;
+}
+
+.pc-od-hero__sub {
+  display: none;
+  margin: 0.5rem 0 0;
+  color: var(--color-on-surface-secondary);
+  font-size: 0.8125rem;
+}
+
+.pc-od-hero__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.625rem;
+}
+
+/* Add member popover (project-main.js toggles `--open`). */
+.project-clad-utility-add-member {
+  position: relative;
+}
+
+.project-clad-add-member-popover {
+  position: absolute;
+  z-index: 30;
+  top: calc(100% + 0.5rem);
+  right: 0;
+  display: none;
+  width: min(22rem, calc(100vw - 2rem));
+  padding: 1rem;
+  border: 1px solid var(--glass-edge);
+  border-radius: 1rem;
+  background: rgb(27 34 44 / 0.96);
+  box-shadow: var(--shadow-lg);
+}
+
+.project-clad-add-member-popover--open {
+  display: block;
+}
+
+.project-clad-add-member-popover .project-clad-inline-form {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+/* ---------------------------------------------------------------- facts bar */
+
+.pc-od-facts {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  margin: 0;
+  border: 1px solid var(--glass-edge-soft);
+  border-radius: 1.125rem;
+  background: rgb(237 241 245 / 0.06);
+}
+
+.pc-od-facts__cell {
+  min-width: 0;
+  padding: 1.125rem 1.5rem;
+}
+
+.pc-od-facts__cell + .pc-od-facts__cell {
+  border-left: 1px solid rgb(237 241 245 / 0.08);
+}
+
+.pc-od-facts dt {
+  color: var(--color-on-surface-secondary);
+  font-size: 0.6875rem;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+}
+
+.pc-od-facts dd {
+  margin: 0.25rem 0 0;
+  overflow: hidden;
+  font-size: 1.0625rem;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ---------------------------------------------------------------- toolbar */
+
+.pc-od-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.5rem;
+  border: 1px solid var(--glass-edge-soft);
+  border-radius: 1.125rem;
+  background: rgb(237 241 245 / 0.06);
+  -webkit-backdrop-filter: blur(18px);
+  backdrop-filter: blur(18px);
+}
+
+.pc-od-toolbar__title {
+  margin: 0 0.625rem 0 0.875rem;
+  font-family: var(--font-heading);
+  font-size: 1.375rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.pc-od-toolbar__count {
+  color: var(--color-on-surface-secondary);
+  font-family: var(--font-body);
+  font-size: 0.875rem;
+  font-weight: 500;
+}
+
+.pc-od-search {
+  display: flex;
+  flex: 1 1 14rem;
+  align-items: center;
+  gap: 0.625rem;
+  min-width: 0;
+  height: 2.875rem;
+  padding: 0 0.875rem;
+  border-radius: 0.75rem;
+  background: rgb(0 0 0 / 0.25);
+  color: var(--color-on-surface-secondary);
+}
+
+.pc-od-search:focus-within {
+  box-shadow: 0 0 0 1px var(--color-accent);
+}
+
+.pc-od-search__input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: none;
+  background: none;
+  color: var(--color-on-surface);
+  font-size: 0.875rem;
+}
+
+.pc-od-search__input::placeholder {
+  color: #8d99a8;
+}
+
+.pc-od-search__input::-webkit-search-cancel-button {
+  filter: invert(1);
+  opacity: 0.6;
+}
+
+.pc-od-seg {
+  display: flex;
+  padding: 0.25rem;
+  border-radius: 0.75rem;
+  background: rgb(0 0 0 / 0.25);
+}
+
+.pc-od-seg__btn {
+  height: 2.375rem;
+  padding: 0 0.875rem;
+  border: 0;
+  border-radius: 0.5625rem;
+  background: none;
+  color: #c7d0db;
+  font-size: 0.875rem;
+  cursor: pointer;
+}
+
+.pc-od-seg__btn.is-active {
+  background: rgb(237 241 245 / 0.14);
+  color: #fff;
+  font-weight: 600;
+}
+
+@media (hover: hover) {
+  .pc-od-seg__btn:not(.is-active):hover {
+    color: var(--color-on-surface);
+  }
+}
+
+.pc-od-sort {
+  position: relative;
+  display: flex;
+  align-items: center;
+  height: 2.875rem;
+  border-radius: 0.75rem;
+  background: rgb(0 0 0 / 0.25);
+  color: #dde3ea;
+  font-size: 0.875rem;
+}
+
+.pc-od-sort__label {
+  padding-left: 1rem;
+  pointer-events: none;
+}
+
+.pc-od-sort__select {
+  height: 100%;
+  padding: 0 2.25rem 0 0.375rem;
+  border: 0;
+  border-radius: 0.75rem;
+  outline: none;
+  background: none;
+  color: inherit;
+  font-size: inherit;
+  cursor: pointer;
+  appearance: none;
+}
+
+.pc-od-sort__select option {
+  background: var(--color-surface-secondary);
+  color: var(--color-on-surface);
+}
+
+.pc-od-sort:focus-within {
+  box-shadow: 0 0 0 1px var(--color-accent);
+}
+
+.pc-od-sort__chev {
+  position: absolute;
+  right: 0.875rem;
+  pointer-events: none;
+}
+
+/* ---------------------------------------------------------------- empty states */
+
+.pc-od-empty {
+  margin: 0;
+  padding: 2rem 1.5rem;
+  border: 1px dashed rgb(237 241 245 / 0.2);
+  border-radius: 1.125rem;
+  color: var(--color-on-surface-secondary);
+  text-align: center;
+}
+
+.pc-od-empty__title {
+  margin: 0 0 0.375rem;
+  color: var(--color-on-surface);
+  font-family: var(--font-heading);
+  font-size: 1.25rem;
+}
+
+/* ---------------------------------------------------------------- orders list + card */
+/* `.project-clad-orders-shell__list > [data-projectclad-order-row]` is what
+   project-orders-sort.js reorders; `details.project-clad-order-row[data-job-id]` is what
+   project-main.js opens, puts into `.project-clad-edit-mode`, and reads inputs from. */
+
+.pc-od-list {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.project-clad-order-row {
+  overflow: hidden;
+  border: 1px solid var(--glass-edge-soft);
+  border-radius: 1.25rem;
+  background: rgb(237 241 245 / 0.05);
+}
+
+.project-clad-order-row[open] {
+  border-radius: 1.5rem;
+  background: rgb(237 241 245 / 0.06);
+}
+
+/* Approval-pending / staff work-order states: a warm edge, no full red frame. */
+.project-clad-order-row.project-clad-approval-pending {
+  border-color: rgb(242 177 76 / 0.45);
+}
+
+.pc-od-order__head {
+  display: flex;
+  align-items: center;
+  gap: 1.25rem;
+  padding: 1.125rem 1.75rem;
+  cursor: pointer;
+  list-style: none;
+}
+
+.pc-od-order__head::-webkit-details-marker {
+  display: none;
+}
+
+.project-clad-order-row[open] > .pc-od-order__head {
+  padding-block: 1.375rem;
+  border-bottom: 1px solid rgb(237 241 245 / 0.1);
+}
+
+@media (hover: hover) {
+  .project-clad-order-row:not([open]) > .pc-od-order__head:hover {
+    background: rgb(237 241 245 / 0.03);
+  }
+}
+
+.pc-od-order__id {
+  flex: 1;
+  min-width: 0;
+}
+
+.pc-od-order__name {
+  margin: 0;
+  overflow: hidden;
+  font-family: var(--font-heading);
+  font-size: 1.125rem;
+  font-weight: 700;
+  line-height: 1.2;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.project-clad-order-row[open] .pc-od-order__name {
+  font-size: 1.75rem;
+  letter-spacing: -0.01em;
+}
+
+.pc-od-order__meta {
+  margin: 0.25rem 0 0;
+  color: var(--color-on-surface-secondary);
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+}
+
+.project-clad-order-row[open] .pc-od-order__meta {
+  font-size: 0.8125rem;
+}
+
+/* Order-name input: Edit order mode only. */
+.project-clad-job-name-field {
+  display: none;
+  max-width: 24rem;
+  margin-top: 0.625rem;
+}
+
+details.project-clad-edit-mode .project-clad-job-name-field {
+  display: block;
+}
+
+details.project-clad-edit-mode .pc-od-order__name {
+  display: none;
+}
+
+.project-clad-job-edit-label {
+  display: block;
+  margin-bottom: 0.375rem;
+  color: var(--color-on-surface-secondary);
+  font-size: 0.75rem;
+}
+
+/* Status chips (mockup: QUOTE pill, purple wash). */
+.project-clad-order-lifecycle-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.4375rem 0.75rem;
+  border-radius: 9999px;
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  line-height: 1;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.project-clad-order-lifecycle-chip--quote {
+  background: rgb(142 110 255 / 0.2);
+  color: #c9b8ff;
+}
+
+/* Review (waiting on staff approval): the same amber as the approval-pending card edge. */
+.project-clad-order-lifecycle-chip--review {
+  background: rgb(242 177 76 / 0.16);
+  color: var(--color-warning);
+}
+
+.project-clad-order-lifecycle-chip--partial {
+  background: rgb(242 177 76 / 0.16);
+  color: var(--color-warning);
+}
+
+.project-clad-order-lifecycle-chip--complete {
+  background: rgb(95 212 154 / 0.16);
+  color: var(--color-success);
+}
+
+.project-clad-order-row:not([open]) .project-clad-order-lifecycle-chip {
+  padding: 0.375rem 0.625rem;
+  font-size: 0.6875rem;
+}
+
+.pc-od-order__sub {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  min-width: 7rem;
+  text-align: right;
+}
+
+.pc-od-order__sub-label {
+  color: var(--color-on-surface-secondary);
+  font-size: 0.75rem;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+
+.project-clad-order-row:not([open]) .pc-od-order__sub-label {
+  display: none;
+}
+
+.pc-od-order__sub-amount {
+  font-family: var(--font-heading);
+  font-size: 1.0625rem;
+  font-weight: 700;
+}
+
+.project-clad-order-row[open] .pc-od-order__sub-amount {
+  font-size: 1.625rem;
+}
+
+.pc-od-order__csv {
+  width: 2.5rem;
+  height: 2.5rem;
+}
+
+.pc-od-order__chev {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: var(--spacing-touch-target);
+  height: var(--spacing-touch-target);
+  border-radius: 0.75rem;
+  color: var(--color-on-surface-secondary);
+}
+
+.project-clad-order-row[open] .pc-od-order__chev {
+  background: rgb(237 241 245 / 0.08);
+  color: #dde3ea;
+  transform: rotate(180deg);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .pc-od-order__chev {
+    transition: transform 200ms var(--ease-ui);
+  }
+}
+
+.pc-od-order__body {
+  display: flex;
+  flex-direction: column;
+}
+
+.pc-od-order__empty-note {
+  padding: 1.375rem 1.75rem 0;
+}
+
+.project-clad-order-empty-browse-link {
+  color: var(--color-on-surface);
+  text-underline-offset: 0.2em;
+}
+
+.pc-od-order__approval {
+  margin: 0 1.75rem 1.5rem;
+  padding-top: 1rem;
+  border-top: 1px solid rgb(237 241 245 / 0.1);
+}
+
+.pc-od-order__edit-actions {
+  padding: 0 1.75rem;
+}
+
+.pc-od-order__edit-actions:empty {
+  display: none;
+}
+
+/* ---------------------------------------------------------------- line tiles */
+/* The lines stay a <table>: project-main.js walks `tr[data-projectclad-item-row]`, `tbody`
+   and `tfoot`. Each row is one full-width cell, so the table is flattened to blocks. */
+
+.project-clad-table-x-scroll {
+  width: 100%;
+}
+
+.project-clad-orders-table,
+.project-clad-orders-table > tbody,
+.project-clad-orders-table > tfoot,
+.project-clad-orders-table tr,
+.project-clad-orders-table td.project-clad-order-line-full-cell,
+.project-clad-orders-table td.project-clad-order-tfoot-summary-cell {
+  display: block;
+  width: 100%;
+}
+
+.project-clad-orders-table {
+  border-collapse: collapse;
+}
+
+.project-clad-orders-table td {
+  padding: 0;
+}
+
+/* One grid per line. `.project-clad-order-line-tile__grid` (a separate wrapper in the markup)
+   is flattened with display: contents so the note that follows it joins the same row:
+
+     [drawing] | title / chips / colour + length / Edit part | note | qty | price
+               | edit-mode actions / unknown-variant notice (next rows)
+
+   A line without a note lets the details run across the note column. Note, qty and price are
+   centred on the row; the details stay top-aligned with the drawing. */
+.project-clad-order-line-tile {
+  --pc-line-thumb: 12rem;
+  display: grid;
+  grid-template-columns:
+    var(--pc-line-thumb) minmax(12rem, 1fr) minmax(14rem, 1.15fr) auto auto;
+  grid-template-areas: "thumb details note qty price";
+  gap: 0.875rem 1.75rem;
+  align-items: center;
+  padding: 1.5rem 1.75rem;
+  border-bottom: 1px solid rgb(237 241 245 / 0.08);
+}
+
+.project-clad-order-line-tile__grid {
+  display: contents;
+}
+
+.project-clad-order-line-tile__col--thumb {
+  grid-area: thumb;
+  align-self: start;
+}
+
+.project-clad-order-line-tile__col--details {
+  grid-area: details;
+  align-self: start;
+  min-width: 0;
+}
+
+.project-clad-order-line-tile:not(:has(> .project-clad-order-line-notes))
+  .project-clad-order-line-tile__col--details {
+  grid-column: details-start / note-end;
+}
+
+/* The note slot holds the line's note box(es) and the unknown-variant notice, stacked. */
+.project-clad-order-line-notes {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  min-width: 0;
+}
+
+.project-clad-order-line-tile > .project-clad-order-line-notes,
+.project-clad-order-line-tile > .pc-od-note-edit {
+  grid-column: note;
+  grid-row: 1;
+}
+
+/* Edit order: the note box gives way to its text box in the same slot, and the details stop
+   spanning the note column even on lines that had no note yet. An unknown-variant notice
+   stays visible and drops below the text box. */
+details.project-clad-edit-mode .project-clad-order-line-notes > .project-clad-order-line-note {
+  display: none;
+}
+
+details.project-clad-edit-mode
+  .project-clad-order-line-tile
+  > .project-clad-order-line-notes:not(:has(> .project-clad-order-card-notice)) {
+  display: none;
+}
+
+details.project-clad-edit-mode .project-clad-order-line-tile > .project-clad-order-line-notes {
+  grid-row: 2;
+}
+
+details.project-clad-edit-mode .project-clad-order-line-tile .project-clad-order-line-tile__col--details {
+  grid-column: details;
+}
+
+.pc-od-note-edit {
+  flex-direction: column;
+  gap: 0.375rem;
+  min-width: 0;
+}
+
+.pc-od-note-edit__label {
+  color: #f5c46b;
+  font-size: 0.6875rem;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+
+.pc-od-note-edit__input {
+  min-height: 6rem;
+  border-color: rgb(245 181 68 / 0.35);
+  background: rgb(245 181 68 / 0.06);
+  font-size: 0.875rem;
+}
+
+.project-clad-order-line-tile__col--qty {
+  grid-area: qty;
+}
+
+.project-clad-order-line-tile__col--price {
+  grid-area: price;
+  min-width: 6.5rem;
+  text-align: right;
+}
+
+/* Edit-mode actions and the unknown-variant notice follow on their own rows. The actions
+   column only holds edit-mode controls, so it takes no row (or gap) outside Edit order. */
+.project-clad-order-line-tile__col--actions,
+.project-clad-order-line-tile__grid > :not([class*="__col"]) {
+  grid-column: 2 / -1;
+}
+
+.project-clad-order-line-tile__col--actions {
+  display: none;
+}
+
+details.project-clad-edit-mode .project-clad-order-line-tile__col--actions {
+  display: block;
+}
+
+/* Drawings are dark line art on white — keep the light well (mockup #F4F6F8). */
+/* Drawings are square: the frame is too (aspect-ratio gives it a definite height, so the img's
+   100% height resolves and object-fit keeps the whole drawing in view). */
+.project-clad-order-line-thumbwrap {
+  /* Every product drawing has the same white margin outside its black border. No padding, and
+     the image is zoomed just enough that the frame edge sits a few px outside that border.
+     Tune --pc-thumb-zoom if the drawing template changes. */
+  --pc-thumb-zoom: 1.03;
+  display: block;
+  width: 100%;
+  aspect-ratio: 1;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  border-radius: 0.5rem;
+  background: #fff;
+  cursor: pointer;
+}
+
+.project-clad-thumb {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  transform: scale(var(--pc-thumb-zoom, 1));
+}
+
+/* PDF and placeholder thumbs are not drawings: no zoom, keep some breathing room. */
+.project-clad-thumb--pdf,
+.project-clad-thumb--placeholder {
+  transform: none;
+}
+
+.project-clad-thumb--placeholder {
+  display: block;
+  border-radius: 0.5rem;
+  background: repeating-linear-gradient(135deg, #e3e7ec 0 6px, #f4f6f8 6px 12px);
+}
+
+.project-clad-thumb--pdf {
+  display: grid;
+  place-items: center;
+}
+
+.project-clad-thumb--pdf svg {
+  width: 2.5rem;
+  height: auto;
+}
+
+@media (hover: hover) {
+  .project-clad-order-line-thumb-preview:hover {
+    box-shadow: 0 0 0 2px var(--color-accent);
+  }
+}
+
+/* Details column. */
+.project-clad-order-card-details {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  min-width: 0;
+}
+
+.project-clad-order-line-titlelink,
+.project-clad-order-line-title {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--color-on-surface);
+  font-family: var(--font-heading);
+  font-size: 1.25rem;
+  font-weight: 700;
+  line-height: 1.25;
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.project-clad-order-line-title {
+  cursor: default;
+}
+
+@media (hover: hover) {
+  .project-clad-order-line-titlelink:hover {
+    color: var(--color-accent);
+  }
+}
+
+.project-clad-order-card-sub,
+.project-clad-order-card-snapshot-note {
+  margin: 0;
+  color: var(--color-on-surface-secondary);
+  font-size: 0.8125rem;
+}
+
+/* Dimension chips (mockup: 58px tiles, key over value + unit). */
+.project-clad-order-custom-specs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+}
+
+.project-clad-order-custom-spec {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  min-width: 3.625rem;
+  min-height: 3rem;
+  padding: 0.375rem 0.5rem;
+  border: 1px solid rgb(237 241 245 / 0.1);
+  border-radius: 0.5rem;
+  background: rgb(237 241 245 / 0.07);
+}
+
+.project-clad-order-custom-spec__label {
+  color: #8d99a8;
+  font-size: 0.625rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.project-clad-order-custom-spec__value {
+  font-size: 0.9375rem;
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.project-clad-order-custom-spec--extra {
+  min-width: 0;
+}
+
+/* Structured spec grid (profile / gauge / lengths / finish …). */
+.project-clad-order-spec-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr));
+  gap: 0.25rem 1.5rem;
+}
+
+.project-clad-order-spec-grid__row {
+  display: flex;
+  gap: 0.75rem;
+  font-size: 0.875rem;
+}
+
+.project-clad-order-spec-grid__label {
+  flex: none;
+  width: 5.5rem;
+  color: var(--color-on-surface-secondary);
+}
+
+.project-clad-order-spec-grid__finish {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+}
+
+.project-clad-order-spec-grid__swatch,
+.project-clad-order-card-colour-swatch {
+  flex: none;
+  width: 0.75rem;
+  height: 0.75rem;
+  border-radius: 0.1875rem;
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.2);
+}
+
+/* Other line properties (colour, length, notes-as-chips …). */
+.project-clad-order-card-specs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.375rem 1rem;
+  color: var(--color-on-surface-secondary);
+  font-size: 0.8125rem;
+}
+
+.project-clad-order-card-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+}
+
+.project-clad-order-card-chip__v {
+  color: var(--color-on-surface);
+}
+
+.project-clad-order-card-prop-blocks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.project-clad-order-card-prop-blocks a {
+  color: #dde3ea;
+  font-size: 0.8125rem;
+}
+
+/* "Edit part" / "Reorder" read as text links (mockup). */
+.project-clad-order-line-reorder-wrap {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+}
+
+.project-clad-order-line-reorder-btn.project-clad-button {
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: #dde3ea;
+  font-size: 0.8125rem;
+  font-weight: 400;
+  letter-spacing: 0;
+  text-decoration: underline;
+  text-transform: none;
+  text-underline-offset: 0.2em;
+}
+
+@media (hover: hover) {
+  .project-clad-order-line-reorder-btn.project-clad-button:hover {
+    background: none;
+    color: var(--color-accent);
+  }
+}
+
+
+/* Qty: plain value in view mode, stepper in edit mode. */
+.pc-od-qty {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.375rem;
+}
+
+.pc-od-qty__label {
+  color: var(--color-on-surface-secondary);
+  font-size: 0.75rem;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.pc-od-qty__value {
+  font-size: 1rem;
+  font-weight: 600;
+}
+
+.pc-od-stepper {
+  align-items: center;
+  width: 8.25rem;
+  border-radius: 0.75rem;
+  background: rgb(0 0 0 / 0.25);
+}
+
+.pc-od-stepper__btn {
+  flex: none;
+  width: 2.75rem;
+  height: 2.75rem;
+  border: 0;
+  background: none;
+  color: #dde3ea;
+  font-size: 1.125rem;
+  cursor: pointer;
+}
+
+@media (hover: hover) {
+  .pc-od-stepper__btn:hover {
+    color: var(--color-accent);
+  }
+}
+
+.pc-od-stepper__input {
+  width: 100%;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  outline: none;
+  background: none;
+  color: var(--color-on-surface);
+  font-size: 1rem;
+  font-weight: 600;
+  text-align: center;
+  appearance: textfield;
+  -moz-appearance: textfield;
+}
+
+.pc-od-stepper__input::-webkit-inner-spin-button,
+.pc-od-stepper__input::-webkit-outer-spin-button {
+  margin: 0;
+  -webkit-appearance: none;
+}
+
+/* Price. */
+.pc-od-price {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+}
+
+.pc-od-price__total {
+  font-family: var(--font-heading);
+  font-size: 1.375rem;
+  font-weight: 700;
+}
+
+.pc-od-price__unit {
+  color: var(--color-on-surface-secondary);
+  font-size: 0.8125rem;
+  white-space: nowrap;
+}
+
+.pc-od-price-edit {
+  justify-content: flex-end;
+}
+
+.pc-od-price-edit .project-clad-unit-price-input {
+  width: 7rem;
+  text-align: right;
+}
+
+.pc-od-price-edit__note {
+  max-width: 10rem;
+  font-size: 0.8125rem;
+  line-height: 1.35;
+  text-align: right;
+}
+
+/* Edit-mode line actions. */
+.pc-od-line-actions {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0.5rem;
+}
+
+.pc-od-line-actions__move {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.pc-od-line-actions__remove {
+  display: inline;
+}
+
+/* Edit order mode visibility (project-main.js adds `.project-clad-edit-mode`). */
+.project-clad-edit-view {
+  display: none;
+}
+
+details.project-clad-edit-mode .project-clad-normal-view {
+  display: none;
+}
+
+details.project-clad-edit-mode .project-clad-edit-view {
+  display: flex;
+}
+
+/* Contact & Delivery fields freeze while lines are edited. */
+details.project-clad-edit-mode .project-clad-order-finance__left .project-clad-order-finance__input {
+  opacity: 0.6;
+  pointer-events: none;
+}
+
+details.project-clad-edit-mode .project-clad-order-po-pdf__upload-form,
+details.project-clad-edit-mode .project-clad-order-po-pdf__remove-form,
+details.project-clad-edit-mode .project-clad-order-po-pdf__empty {
+  display: none;
+}
+
+.pc-od-edit-panel {
+  flex-direction: column;
+  padding-bottom: 1.5rem;
+}
+
+.pc-od-edit-panel__row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0.625rem;
+}
+
+/* Line note (OrderLineNoteBox) — amber wash, indented to the details column. */
+.project-clad-order-line-note {
+  display: flex;
+  flex-direction: column;
+  gap: 0.375rem;
+  min-width: 0;
+  padding: 0.75rem 1rem;
+  border: 1px solid rgb(245 181 68 / 0.28);
+  border-radius: 0.75rem;
+  background: rgb(245 181 68 / 0.1);
+}
+
+.project-clad-order-line-note__head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 0.375rem;
+  padding-top: 0.1875rem;
+  color: #f5c46b;
+}
+
+.project-clad-order-line-note__icon {
+  width: 0.875rem;
+  height: 0.875rem;
+}
+
+.project-clad-order-line-note__label {
+  font-size: 0.6875rem;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+
+.project-clad-order-line-note__body p {
+  margin: 0;
+}
+
+.project-clad-order-line-note__body p + p {
+  margin-top: 0.5rem;
+}
+
+.project-clad-order-line-note__body {
+  flex: 1;
+  min-width: 0;
+  font-size: 0.875rem;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+/* ---------------------------------------------------------------- order finance */
+/* Markup: OrderFinancePanel. project-main.js reads `.project-clad-order-finance` and the
+   `data-projectclad-*-input` fields inside it. */
+
+.project-clad-order-finance {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1.5rem;
+  padding: 1.5rem 1.75rem 1.75rem;
+}
+
+.project-clad-order-finance__left,
+.project-clad-order-finance__right {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding: 1.375rem 1.5rem;
+  border-radius: 1.125rem;
+  background: rgb(0 0 0 / 0.18);
+}
+
+.project-clad-order-finance__label {
+  margin: 0 0 0.25rem;
+  color: var(--color-on-surface-secondary);
+  font-size: 0.75rem;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+}
+
+/* Left: hairline-separated rows of label-over-value fields (mockup H). */
+.project-clad-order-finance__row {
+  padding: 0.875rem 0;
+  border-bottom: 1px solid rgb(237 241 245 / 0.08);
+}
+
+.project-clad-order-finance__row:last-child {
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+
+.project-clad-order-finance__row--between {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.project-clad-order-finance__change {
+  flex: none;
+  font-size: 0.8125rem;
+}
+
+.project-clad-order-finance__field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.375rem;
+  min-width: 0;
+}
+
+.project-clad-order-finance__k {
+  color: var(--color-on-surface-secondary);
+  font-size: 0.75rem;
+}
+
+.project-clad-order-finance__opt {
+  color: #8d99a8;
+}
+
+.project-clad-order-finance__v {
+  font-size: 1rem;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.project-clad-order-finance__v--empty {
+  color: #8d99a8;
+  font-weight: 400;
+}
+
+.project-clad-order-finance__v--required {
+  color: #ff9b9b;
+  font-weight: 400;
+}
+
+.project-clad-order-finance__phone {
+  color: inherit;
+}
+
+/* PO input + upload button on one line. */
+.project-clad-order-finance__po-line {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+}
+
+.project-clad-order-finance__po-line > .project-clad-order-finance__input,
+.project-clad-order-finance__po-line > .project-clad-order-finance__v {
+  flex: 1;
+  min-width: 0;
+}
+
+/* Contact + phone side by side; the hint shows only while either is still empty. */
+.project-clad-order-finance__contact {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.625rem;
+}
+
+.project-clad-order-finance__contact .project-clad-order-finance__field:has(:required:placeholder-shown)
+  .project-clad-order-finance__k {
+  color: #ff9b9b;
+}
+
+.project-clad-order-finance__input:required:placeholder-shown {
+  border-color: rgb(255 107 107 / 0.6);
+}
+
+.project-clad-order-finance__hint {
+  display: none;
+  grid-column: 1 / -1;
+  margin: 0;
+  color: #ff9b9b;
+  font-size: 0.75rem;
+}
+
+.project-clad-order-finance__contact:has(:required:placeholder-shown) .project-clad-order-finance__hint {
+  display: block;
+}
+
+/* PO PDF controls (OrderPoPdfControls). */
+.project-clad-order-po-pdf {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 0.5rem;
+  max-width: 50%;
+  font-size: 0.8125rem;
+}
+
+/* The dashed upload button says it all next to the PO field. */
+.project-clad-order-finance__po-line .project-clad-order-po-pdf__empty {
+  display: none;
+}
+
+.project-clad-order-po-pdf__filename {
+  overflow: hidden;
+  color: #dde3ea;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.project-clad-order-po-pdf__empty {
+  color: #8d99a8;
+}
+
+.project-clad-order-po-pdf__upload-form,
+.project-clad-order-po-pdf__remove-form {
+  display: inline-flex;
+}
+
+/* The label is the visible trigger; project-po-pdf-upload.js submits on change. */
+.project-clad-order-po-pdf__file-input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+}
+
+.project-clad-order-po-pdf__upload,
+.project-clad-order-po-pdf__remove,
+.project-clad-order-po-pdf__view-check {
+  display: inline-grid;
+  place-items: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  padding: 0;
+  border: 1px dashed rgb(237 241 245 / 0.3);
+  border-radius: 0.625rem;
+  background: none;
+  color: var(--color-on-surface);
+  cursor: pointer;
+}
+
+.project-clad-order-po-pdf__view-check {
+  border-style: solid;
+  border-color: rgb(95 212 154 / 0.4);
+  color: var(--color-success);
+}
+
+.project-clad-order-po-pdf__upload:focus-within,
+.project-clad-order-po-pdf__file-input:focus-visible + .project-clad-order-po-pdf__upload {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}
+
+@media (hover: hover) {
+  .project-clad-order-po-pdf__upload:hover,
+  .project-clad-order-po-pdf__remove:hover {
+    border-color: rgb(237 241 245 / 0.55);
+  }
+}
+
+.project-clad-order-po-pdf svg {
+  width: 0.9375rem;
+  height: 0.9375rem;
+}
+
+/* Unknown-variant notice under a line. */
+.project-clad-order-card-notice {
+  display: flex;
+  gap: 0.625rem;
+  padding: 0.625rem 0.875rem;
+  border: 1px solid rgb(242 177 76 / 0.35);
+  border-radius: 0.75rem;
+  background: rgb(242 177 76 / 0.08);
+  font-size: 0.8125rem;
+  line-height: 1.45;
+}
+
+.project-clad-order-card-notice__icon {
+  flex: none;
+  color: var(--color-warning);
+}
+
+.project-clad-order-card-notice__icon svg {
+  width: 1rem;
+  height: 1rem;
+}
+
+.project-clad-order-card-notice__title {
+  font-weight: 600;
+}
+
+/* Payment summary. */
+.project-clad-order-finance__payment-summary-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.project-clad-order-finance__payment-summary-head .project-clad-order-finance__label {
+  margin: 0;
+}
+
+.project-clad-order-export-pdf {
+  display: inline-grid;
+  place-items: center;
+  width: 2.25rem;
+  height: 2.25rem;
+  border: 1px solid var(--glass-edge-soft);
+  border-radius: 0.625rem;
+  background: rgb(237 241 245 / 0.06);
+  color: #dde3ea;
+}
+
+.project-clad-order-export-pdf__icon {
+  width: 1rem;
+  height: 1rem;
+}
+
+.project-clad-order-finance__card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.625rem;
+  margin-top: 0.875rem;
+  font-size: 0.9375rem;
+}
+
+.project-clad-order-finance__fin {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.project-clad-order-finance__fin--muted .project-clad-order-finance__fin-k {
+  color: var(--color-on-surface-secondary);
+}
+
+.project-clad-order-finance__divider {
+  height: 1px;
+  margin-top: 0.25rem;
+  background: rgb(237 241 245 / 0.1);
+}
+
+.project-clad-order-finance__fin--total .project-clad-order-finance__fin-k {
+  font-weight: 600;
+}
+
+.project-clad-order-finance__fin--total .project-clad-order-finance__fin-v {
+  font-family: var(--font-heading);
+  font-size: 2.125rem;
+  font-weight: 700;
+  line-height: 1.1;
+}
+
+.project-clad-order-finance__currency {
+  color: var(--color-on-surface-secondary);
+  font-size: 0.75rem;
+  font-weight: 400;
+}
+
+.project-clad-order-finance__fin--total {
+  align-items: center;
+}
+
+.project-clad-order-finance__actions {
+  margin-top: auto;
+  padding-top: 1.25rem;
+}
+
+/* Action row (renderOrderAction): Save / lifecycle (Order now …) / Edit / Delivery / Reorder.
+   Mockup: Save + Order now as the big pair, the rest as a row of quiet tiles. */
+.project-clad-order-actions-stack {
+  display: flex;
+  flex-direction: column;
+}
+
+.project-clad-action-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+/* Secondary tiles (Edit order, Delivery & status, Reorder …) split their line evenly. */
+.project-clad-action-row > * {
+  flex: 1 1 7rem;
+}
+
+/* Save + the lifecycle action (Order now / Send for review / status) take half each. */
+.project-clad-action-row > :is([data-projectclad-save-fields-btn], .project-clad-order-action--tone-go, .project-clad-order-action-form) {
+  flex: 1 1 calc(50% - 0.25rem);
+}
+
+.project-clad-order-action-form {
+  display: flex;
+  flex-direction: column;
+}
+
+.project-clad-order-action-form [data-projectclad-form-message] {
+  font-size: 0.75rem;
+}
+
+.project-clad-order-action {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4375rem;
+  min-width: 0;
+  min-height: 2.75rem;
+  padding: 0 0.5rem;
+  border: 1px solid rgb(237 241 245 / 0.12);
+  border-radius: 0.75rem;
+  background: rgb(237 241 245 / 0.06);
+  color: #dde3ea;
+  font-size: 0.8125rem;
+  font-weight: 500;
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.project-clad-order-action__icon {
+  display: inline-grid;
+  flex: none;
+}
+
+.project-clad-order-action__icon svg {
+  width: 0.9375rem;
+  height: 0.9375rem;
+}
+
+.project-clad-order-action__label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Big pair: Save (ghost) and the lifecycle action (red when it is a button). */
+.project-clad-action-row > [data-projectclad-save-fields-btn],
+.project-clad-action-row > .project-clad-order-action--tone-go,
+.project-clad-order-action-form > .project-clad-order-action {
+  min-height: 3rem;
+  border-color: rgb(237 241 245 / 0.22);
+  background: none;
+  color: var(--color-on-surface);
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.project-clad-action-row > button.project-clad-order-action--tone-go:not([data-projectclad-save-fields-btn]),
+.project-clad-order-action-form > .project-clad-order-action {
+  border-color: transparent;
+  background: var(--color-brand-red);
+  color: #fff;
+}
+
+.project-clad-action-row > button.project-clad-order-action--tone-go:not([data-projectclad-save-fields-btn]):disabled {
+  background: rgb(198 40 40 / 0.45);
+  color: rgb(255 255 255 / 0.75);
+}
+
+/* Status (no action available): Ordered / Delivered / Paid. */
+.project-clad-order-action--status.project-clad-order-action--tone-go {
+  border-color: rgb(95 212 154 / 0.35);
+  background: rgb(95 212 154 / 0.08);
+  color: var(--color-success);
+  cursor: default;
+}
+
+.project-clad-order-action:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+@media (hover: hover) {
+  button.project-clad-order-action:hover:not(:disabled),
+  a.project-clad-order-action:hover {
+    border-color: rgb(237 241 245 / 0.35);
+    background: rgb(237 241 245 / 0.1);
+  }
+  .project-clad-action-row > button.project-clad-order-action--tone-go:not([data-projectclad-save-fields-btn]):hover:not(:disabled),
+  .project-clad-order-action-form > .project-clad-order-action:hover {
+    background: color-mix(in oklab, var(--color-brand-red) 88%, black);
+  }
+}
+
+/* Shopify order line in the finance list (OrderFootShopifyCell). */
+.project-clad-order-foot-line {
+  font-size: 0.9375rem;
+}
+
+.project-clad-order-foot-label {
+  color: var(--color-on-surface-secondary);
+}
+
+/* Receipt (paid orders). */
+.pc-od-receipt {
+  margin: 0 1.75rem 1.5rem;
+  padding: 1.25rem 1.5rem;
+  border-radius: 1.125rem;
+  background: rgb(0 0 0 / 0.18);
+}
+
+.pc-od-receipt .pc-od-label {
+  margin-bottom: 0.75rem;
+}
+
+.pc-od-receipt__table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.875rem;
+}
+
+.pc-od-receipt__table th {
+  padding: 0 0 0.5rem;
+  color: var(--color-on-surface-secondary);
+  font-weight: 500;
+  text-align: left;
+}
+
+.pc-od-receipt__table td {
+  padding: 0.5rem 0;
+  border-top: 1px solid rgb(237 241 245 / 0.08);
+}
+
+.pc-od-receipt__table .project-clad-table-right {
+  text-align: right;
+}
+
+/* ---------------------------------------------------------------- activity timeline + project total */
+/* Desktop (≥1024px): timeline 2/3 left, totals 1/3 right and sticky (clears the sticky header:
+   0.75rem wrapper padding + 4rem bar + a little air). Below: one column, totals first — the
+   DOM order — then the timeline. project-orders-sort.js drives the composer, group toggles
+   and "Order all quotes". */
+
+.pc-od-bottom {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1rem;
+  margin-top: 0.5rem;
+}
+
+@media (min-width: 1024px) {
+  .pc-od-bottom {
+    grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+    grid-template-areas: "timeline totals";
+    align-items: start;
+  }
+  .pc-od-timeline {
+    grid-area: timeline;
+  }
+  .pc-od-totals {
+    position: sticky;
+    top: 6rem;
+    grid-area: totals;
+  }
+}
+
+.pc-od-timeline,
+.pc-od-totals {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  min-width: 0;
+  padding: 1.375rem 1.5rem;
+  border: 1px solid var(--glass-edge-soft);
+  border-radius: 1.25rem;
+  background: rgb(237 241 245 / 0.05);
+}
+
+/* ---- composer */
+
+.pc-od-timeline__composer {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.pc-od-timeline__composer-bar {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.75rem;
+}
+
+.pc-od-timeline__composer-bar .pc-od-btn {
+  min-height: var(--spacing-touch-target);
+}
+
+.pc-od-timeline__msg {
+  flex: 1;
+  margin: 0;
+  color: var(--color-on-surface-secondary);
+  font-size: 0.8125rem;
+}
+
+/* ---- list */
+
+/* Plain thin scrollbar with no arrow buttons: WebKit/Blink use the pseudo-elements (they are
+   ignored once `scrollbar-width` is set, so that is only applied where they don't exist). */
+.pc-od-timeline__scroll {
+  max-height: 32rem;
+  margin-right: -0.5rem;
+  padding-right: 0.5rem;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.pc-od-timeline__scroll::-webkit-scrollbar {
+  width: 6px;
+}
+
+.pc-od-timeline__scroll::-webkit-scrollbar-button {
+  display: none;
+  height: 0;
+}
+
+.pc-od-timeline__scroll::-webkit-scrollbar-thumb {
+  border-radius: 9999px;
+  background: rgb(237 241 245 / 0.22);
+}
+
+.pc-od-timeline__scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+@supports not selector(::-webkit-scrollbar) {
+  .pc-od-timeline__scroll {
+    scrollbar-color: rgb(237 241 245 / 0.25) transparent;
+    scrollbar-width: thin;
+  }
+}
+
+.pc-od-tl {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.pc-od-tl__empty {
+  padding: 1rem 0;
+  color: var(--color-on-surface-secondary);
+}
+
+.pc-od-tl__item {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.75rem;
+  padding: 0.875rem 0;
+  border-top: 1px solid rgb(237 241 245 / 0.08);
+}
+
+.pc-od-tl__item:first-child {
+  padding-top: 0.25rem;
+  border-top: 0;
+}
+
+.pc-od-tl__icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 1.875rem;
+  height: 1.875rem;
+  border-radius: 9999px;
+  background: rgb(237 241 245 / 0.08);
+  color: var(--color-on-surface-secondary);
+}
+
+.pc-od-tl__item--comment .pc-od-tl__icon {
+  background: rgb(229 72 77 / 0.12);
+  color: var(--color-accent);
+}
+
+.pc-od-tl__item--placed .pc-od-tl__icon {
+  background: rgb(95 212 154 / 0.16);
+  color: var(--color-success);
+}
+
+.pc-od-tl__item--moved .pc-od-tl__icon {
+  background: rgb(142 110 255 / 0.18);
+  color: #c9b8ff;
+}
+
+.pc-od-tl__item--status .pc-od-tl__icon {
+  background: rgb(242 177 76 / 0.14);
+  color: var(--color-warning);
+}
+
+.pc-od-tl__body {
+  flex: 1;
+  min-width: 0;
+}
+
+.pc-od-tl__text,
+.pc-od-tl__comment {
+  margin: 0;
+  font-size: 0.9375rem;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.pc-od-tl__text {
+  font-weight: 600;
+}
+
+.pc-od-tl__comment {
+  margin-top: 0.25rem;
+  white-space: pre-wrap;
+}
+
+.pc-od-tl__comment--deleted {
+  color: var(--color-on-surface-secondary);
+  font-style: italic;
+}
+
+.pc-od-tl__meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 0.25rem;
+  margin: 0.125rem 0 0;
+  color: var(--color-on-surface-secondary);
+  font-size: 0.8125rem;
+}
+
+.pc-od-tl__meta--head {
+  margin: 0;
+}
+
+.pc-od-tl__author {
+  color: var(--color-on-surface);
+  font-weight: 600;
+}
+
+.pc-od-tl__meta time {
+  cursor: help;
+}
+
+.pc-od-tl__internal {
+  margin-left: 0.5rem;
+  padding: 0.0625rem 0.375rem;
+  border-radius: 9999px;
+  background: rgb(242 177 76 / 0.14);
+  color: var(--color-warning);
+  font-size: 0.6875rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  vertical-align: 0.1em;
+}
+
+/* "Show" on a grouped row: a real 44px target without stretching the line. */
+.pc-od-tl__toggle {
+  position: relative;
+  font-size: 0.8125rem;
+}
+
+.pc-od-tl__toggle::after {
+  position: absolute;
+  inset: -0.75rem -0.5rem;
+  content: "";
+}
+
+.pc-od-tl__group {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  margin: 0.5rem 0 0;
+  padding: 0.5rem 0 0.125rem 0.875rem;
+  border-left: 2px solid rgb(237 241 245 / 0.12);
+  list-style: none;
+  font-size: 0.875rem;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .pc-od-tl__item--new {
+    animation: pc-od-tl-in 260ms var(--ease-ui);
+  }
+}
+
+@keyframes pc-od-tl-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+/* ---- project total */
+
+.pc-od-totals__buckets,
+.pc-od-totals__money {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+}
+
+.pc-od-totals__buckets {
+  gap: 0.5rem;
+  padding-bottom: 1rem;
+  border-bottom: 1px solid rgb(237 241 245 / 0.1);
+}
+
+.pc-od-totals__bucket {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 1rem;
+  font-size: 0.9375rem;
+}
+
+.pc-od-totals__bucket dt {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 0.5rem;
+}
+
+.pc-od-totals__bucket dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+
+.pc-od-totals__dot {
+  align-self: center;
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 9999px;
+  background: currentColor;
+}
+
+.pc-od-totals__bucket--quoted .pc-od-totals__dot {
+  color: #c9b8ff;
+}
+
+.pc-od-totals__bucket--ordered .pc-od-totals__dot {
+  color: var(--color-accent);
+}
+
+.pc-od-totals__bucket--delivered .pc-od-totals__dot {
+  color: var(--color-success);
+}
+
+.pc-od-totals__count {
+  color: var(--color-on-surface-secondary);
+  font-size: 0.8125rem;
+}
+
+.pc-od-totals__money {
+  gap: 0.625rem;
+  font-size: 0.9375rem;
+}
+
+.pc-od-totals__row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.pc-od-totals__row dt {
+  color: var(--color-on-surface-secondary);
+}
+
+.pc-od-totals__row dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.pc-od-totals__row--total {
+  align-items: center;
+  margin-top: 0.25rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid rgb(237 241 245 / 0.1);
+}
+
+.pc-od-totals__row--total dt {
+  color: var(--color-on-surface);
+  font-weight: 600;
+}
+
+.pc-od-totals__row--total dd {
+  font-family: var(--font-heading);
+  font-size: 2rem;
+  font-weight: 700;
+  line-height: 1.1;
+}
+
+.pc-od-totals__currency {
+  color: var(--color-on-surface-secondary);
+  font-size: 0.75rem;
+  font-weight: 400;
+}
+
+.pc-od-totals__note,
+.pc-od-totals__reason {
+  margin: 0;
+  color: var(--color-on-surface-secondary);
+  font-size: 0.8125rem;
+  line-height: 1.45;
+}
+
+.pc-od-totals__reason:empty {
+  display: none;
+}
+
+.pc-od-totals__actions {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding-top: 0.25rem;
+}
+
+.pc-od-totals__action {
+  display: flex;
+  flex-direction: column;
+  gap: 0.375rem;
+}
+
+.pc-od-totals__action > .pc-od-btn {
+  width: 100%;
+}
+
+.pc-od-totals__action-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.5rem;
+}
+
+.pc-od-totals__action-row .pc-od-btn {
+  min-height: var(--spacing-touch-target);
+  padding-inline: 0.75rem;
+  white-space: normal;
+  text-align: center;
+}
+
+@media (max-width: 767px) {
+  .pc-od-timeline,
+  .pc-od-totals {
+    padding: 1rem;
+    border-radius: 1rem;
+  }
+  .pc-od-timeline__scroll {
+    max-height: 26rem;
+  }
+  .pc-od-totals__row--total dd {
+    font-size: 1.625rem;
+  }
+}
+
+/* ---------------------------------------------------------------- detail: tablet / phone */
+
+@media (max-width: 1023px) {
+  .project-clad-order-line-tile {
+    --pc-line-thumb: 10rem;
+    grid-template-columns: var(--pc-line-thumb) minmax(0, 1fr) auto;
+    grid-template-areas:
+      "thumb details details"
+      "thumb note note"
+      "thumb qty price";
+    gap: 0.75rem 1.25rem;
+  }
+  .project-clad-order-line-tile__col--thumb {
+    grid-row: 1 / span 3;
+  }
+  .project-clad-order-line-tile:not(:has(> .project-clad-order-line-notes))
+    .project-clad-order-line-tile__col--details {
+    grid-column: details;
+  }
+  .project-clad-order-line-tile > .project-clad-order-line-notes,
+  .project-clad-order-line-tile > .pc-od-note-edit {
+    grid-area: note;
+  }
+  /* Edit order on tablet / phone: the text box keeps the note area; the notice follows it. */
+  details.project-clad-edit-mode .project-clad-order-line-tile > .project-clad-order-line-notes {
+    grid-area: auto;
+    grid-column: 2 / -1;
+  }
+  .project-clad-order-line-tile__col--qty {
+    justify-self: start;
+  }
+  .project-clad-order-finance {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 767px) {
+  .pc-od {
+    gap: 1rem;
+  }
+  .pc-od-hero {
+    align-items: stretch;
+    gap: 1rem;
+    padding: 0.5rem 0.25rem 0;
+  }
+  .pc-od-hero__main {
+    flex-basis: 100%;
+  }
+  .pc-od-crumb__sep,
+  .pc-od-crumb__here {
+    display: none;
+  }
+  .pc-od-crumb__back {
+    display: inline;
+  }
+  .pc-od-crumb {
+    font-size: 0.75rem;
+    letter-spacing: 0.14em;
+  }
+  .pc-od-hero__title-row {
+    margin-top: 0.5rem;
+  }
+  .pc-od-hero__title {
+    font-size: 2.125rem;
+    letter-spacing: -0.02em;
+    line-height: 1.05;
+  }
+  .pc-od-hero__edit-icon {
+    display: inline-grid;
+  }
+  .pc-od-hero__edit {
+    display: none;
+  }
+  .pc-od-hero__num {
+    margin-top: 0.375rem;
+    font-size: 0.8125rem;
+  }
+  .pc-od-hero__sub {
+    display: block;
+  }
+  .pc-od-hero__actions {
+    width: 100%;
+  }
+  .pc-od-hero__actions .pc-od-btn {
+    flex: 1;
+    min-height: 2.75rem;
+  }
+  .pc-od-facts {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    border-radius: 0.875rem;
+  }
+  .pc-od-facts__cell--company,
+  .pc-od-facts__cell--created {
+    display: none;
+  }
+  .pc-od-facts__cell {
+    padding: 0.75rem 1rem;
+  }
+  .pc-od-facts__cell + .pc-od-facts__cell--created + .pc-od-facts__cell {
+    border-left: 0;
+  }
+  .pc-od-facts dd {
+    font-size: 1rem;
+  }
+  /* Toolbar becomes a plain row: title left, controls under it (mockup I). */
+  .pc-od-toolbar {
+    padding: 0.375rem;
+    border-radius: 0.875rem;
+  }
+  .pc-od-toolbar__title {
+    flex: 1 1 100%;
+    margin: 0.25rem 0.5rem;
+  }
+  .pc-od-search {
+    flex-basis: 100%;
+  }
+  .pc-od-seg {
+    flex: 1;
+  }
+  .pc-od-seg__btn {
+    flex: 1;
+    padding: 0 0.5rem;
+  }
+  .pc-od-sort__label {
+    display: none;
+  }
+  .pc-od-sort__select {
+    padding-left: 0.875rem;
+  }
+  .project-clad-order-row,
+  .project-clad-order-row[open] {
+    border-radius: 1.25rem;
+  }
+  .pc-od-order__head,
+  .project-clad-order-row[open] > .pc-od-order__head {
+    flex-wrap: wrap;
+    gap: 0.375rem 0.75rem;
+    padding: 1rem;
+  }
+  .pc-od-order__id {
+    flex: 1 1 calc(100% - 3.5rem);
+    order: 1;
+  }
+  .pc-od-order__chev {
+    order: 2;
+    width: 2.25rem;
+    height: 2.25rem;
+  }
+  .pc-od-order__status {
+    order: 3;
+  }
+  .pc-od-order__sub {
+    flex-direction: row;
+    align-items: baseline;
+    gap: 0.5rem;
+    min-width: 0;
+    margin-left: auto;
+    order: 4;
+  }
+  .pc-od-order__csv {
+    order: 5;
+  }
+  .project-clad-order-row[open] .pc-od-order__name {
+    font-size: 1.5rem;
+  }
+  .project-clad-order-row[open] .pc-od-order__sub-amount {
+    font-size: 1.25rem;
+  }
+  .pc-od-order__sub-label {
+    display: none;
+  }
+  .project-clad-order-line-tile {
+    --pc-line-thumb: 6.5rem;
+    grid-template-areas:
+      "thumb details details"
+      "note note note"
+      "qty qty price";
+    gap: 0.75rem;
+    padding: 1rem;
+  }
+  .project-clad-order-line-tile__col--thumb {
+    grid-row: 1;
+  }
+  .project-clad-order-line-tile > .project-clad-order-line-notes,
+  .project-clad-order-line-tile > .pc-od-note-edit,
+  details.project-clad-edit-mode .project-clad-order-line-tile > .project-clad-order-line-notes,
+  .project-clad-order-line-tile__col--actions,
+  .project-clad-order-line-tile__grid > :not([class*="__col"]) {
+    grid-column: 1 / -1;
+  }
+  .project-clad-order-line-thumbwrap {
+    border-radius: 0.375rem;
+  }
+  .project-clad-order-line-titlelink,
+  .project-clad-order-line-title {
+    font-size: 1rem;
+  }
+  .project-clad-order-custom-spec {
+    min-width: 3.75rem;
+  }
+  .pc-od-stepper {
+    width: 8rem;
+  }
+  .pc-od-stepper__btn {
+    height: 2.5rem;
+  }
+  .pc-od-price__total {
+    font-family: var(--font-body);
+    font-size: 1rem;
+  }
+  .pc-od-price__unit {
+    font-size: 0.6875rem;
+  }
+  .project-clad-order-line-note {
+    flex-direction: column;
+    gap: 0.25rem;
+    padding: 0.625rem 0.75rem;
+    border-radius: 0.625rem;
+  }
+  .project-clad-order-finance {
+    gap: 0.75rem;
+    padding: 1rem;
+  }
+  .project-clad-order-finance__left,
+  .project-clad-order-finance__right {
+    padding: 1rem;
+    border-radius: 0.875rem;
+  }
+  .project-clad-order-finance__fin--total .project-clad-order-finance__fin-v {
+    font-size: 1.5rem;
+  }
+  .project-clad-order-finance__contact {
+    grid-template-columns: 1fr;
+  }
+  /* Three quiet tiles stack icon over label (mockup I). */
+  .project-clad-order-action:not([data-projectclad-save-fields-btn]):not(.project-clad-order-action--tone-go) {
+    flex-direction: column;
+    gap: 0.25rem;
+    min-height: 3.625rem;
+    font-size: 0.6875rem;
+  }
+  .pc-od-order__approval,
+  .pc-od-receipt {
+    margin-inline: 1rem;
+  }
+  .pc-od-order__edit-actions,
+  .pc-od-order__empty-note {
+    padding-inline: 1rem;
+  }
+  .pc-od-banner {
+    padding: 0.75rem 0.875rem;
+  }
+}
+
+/* ============================================================================ project detail: dialogs */
+/* Every dialog on the project page: reject, pricing password, reorder (line + whole order),
+   edit project (+ its unsaved-changes prompt), edit save, delivery & status (plan / fulfilment /
+   documents / batch tabs), delete project, account not set up.
+   project-main.js shows a dialog by setting `style.display = 'flex'` on its backdrop, so the
+   backdrop never sets `display` itself. Inside, styling is generic on purpose — labels, fields,
+   tables and buttons look the same in every dialog — with layout rules only where a dialog
+   has columns. */
+
+.project-clad-modal-backdrop,
+.project-clad-edit-project-modal__unsaved-backdrop {
+  position: fixed;
+  z-index: 100;
+  inset: 0;
+  align-items: center;
+  justify-content: center;
+  padding: 1rem;
+  background: rgb(8 11 16 / 0.62);
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
+}
+
+.project-clad-edit-project-modal__unsaved-backdrop {
+  z-index: 110;
+}
+
+.project-clad-modal,
+.project-clad-edit-project-modal__unsaved-dialog {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  width: min(34rem, 100%);
+  max-height: calc(100dvh - 2rem);
+  margin: 0;
+  padding: 1.5rem;
+  overflow-y: auto;
+  border: 1px solid var(--glass-edge);
+  border-radius: 1.25rem;
+  background: rgb(30 38 49 / 0.97);
+  box-shadow: 0 24px 48px -12px rgb(0 0 0 / 0.5);
+  color: var(--color-on-surface);
+  font-size: 0.9375rem;
+  scrollbar-color: rgb(237 241 245 / 0.25) transparent;
+  scrollbar-width: thin;
+}
+
+.project-clad-edit-project-modal__card {
+  width: min(56rem, 100%);
+}
+
+.project-clad-order-delivery-modal {
+  width: min(48rem, 100%);
+}
+
+/* Edit project fades in (project-main.js adds `--open` two frames after showing it). */
+.project-clad-modal-backdrop[data-projectclad-edit-project-modal] {
+  opacity: 0;
+}
+
+.project-clad-modal-backdrop[data-projectclad-edit-project-modal].project-clad-edit-project-modal--open {
+  opacity: 1;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .project-clad-modal-backdrop[data-projectclad-edit-project-modal] {
+    transition: opacity 180ms var(--ease-ui);
+  }
+}
+
+.project-clad-modal__header-row,
+.project-clad-edit-project-modal__header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.project-clad-modal h2,
+.project-clad-edit-project-modal__unsaved-title {
+  margin: 0;
+  font-family: var(--font-heading);
+  font-size: 1.375rem;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.project-clad-modal h3,
+.project-clad-modal h4 {
+  margin: 0;
+  font-family: var(--font-heading);
+  font-size: 1.0625rem;
+  font-weight: 700;
+}
+
+.project-clad-modal p {
+  margin: 0;
+  line-height: 1.5;
+}
+
+.project-clad-modal-close {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 2.5rem;
+  height: 2.5rem;
+  margin: -0.375rem -0.375rem 0 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0.75rem;
+  background: none;
+  color: var(--color-on-surface-secondary);
+  font-size: 1.5rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+@media (hover: hover) {
+  .project-clad-modal-close:hover {
+    background: rgb(237 241 245 / 0.08);
+    color: var(--color-on-surface);
+  }
+}
+
+/* ---- fields */
+
+.project-clad-modal label,
+.project-clad-add-member-popover label,
+.project-clad-edit-project-modal__panel-label,
+.project-clad-delivery-plan__section-title,
+.project-clad-fulfil-block__title {
+  color: var(--color-on-surface-secondary);
+  font-size: 0.8125rem;
+}
+
+.project-clad-edit-project-modal__panel-label,
+.project-clad-delivery-plan__section-title,
+.project-clad-fulfil-block__title {
+  margin: 0;
+  font-size: 0.75rem;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+}
+
+:is(.project-clad-modal, .project-clad-add-member-popover)
+  :is(input[type="text"], input[type="email"], input[type="tel"], input[type="number"],
+      input[type="password"], input[type="date"], input[type="url"], input:not([type]), select, textarea) {
+  display: block;
+  width: 100%;
+  min-height: 2.75rem;
+  margin-top: 0.375rem;
+  padding: 0 0.75rem;
+  border: 1px solid rgb(237 241 245 / 0.14);
+  border-radius: 0.625rem;
+  background: rgb(0 0 0 / 0.22);
+  color: var(--color-on-surface);
+  font-size: 0.9375rem;
+  color-scheme: dark;
+}
+
+:is(.project-clad-modal, .project-clad-add-member-popover) textarea {
+  min-height: 5.5rem;
+  padding-block: 0.625rem;
+  line-height: 1.5;
+  resize: vertical;
+}
+
+:is(.project-clad-modal, .project-clad-add-member-popover) select option {
+  background: var(--color-surface-secondary);
+}
+
+:is(.project-clad-modal, .project-clad-add-member-popover) :is(input, select, textarea):focus {
+  border-color: var(--color-accent);
+  outline: none;
+}
+
+:is(.project-clad-modal, .project-clad-add-member-popover) ::placeholder {
+  color: #8d99a8;
+}
+
+.project-clad-modal input[type="checkbox"],
+.project-clad-modal input[type="radio"] {
+  width: 1.125rem;
+  height: 1.125rem;
+  margin: 0;
+  accent-color: var(--color-accent);
+}
+
+.project-clad-modal input[type="file"] {
+  max-width: 100%;
+  color: var(--color-on-surface-secondary);
+  font-size: 0.8125rem;
+}
+
+.project-clad-modal input[type="file"]::file-selector-button {
+  margin-right: 0.75rem;
+  padding: 0.5rem 0.875rem;
+  border: 1px dashed rgb(237 241 245 / 0.3);
+  border-radius: 0.625rem;
+  background: none;
+  color: var(--color-on-surface);
+  font: inherit;
+  cursor: pointer;
+}
+
+.project-clad-modal fieldset,
+.project-clad-fieldset {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.project-clad-inline-form,
+.project-clad-reject-form {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.project-clad-form-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.75rem;
+}
+
+.project-clad-form-grid__cell {
+  min-width: 0;
+}
+
+.project-clad-inline-checkbox {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+  color: var(--color-on-surface);
+  cursor: pointer;
+}
+
+.project-clad-modal .project-clad-muted strong,
+.project-clad-modal strong {
+  color: var(--color-on-surface);
+}
+
+/* Pickup / Delivery (/ Same as project) radios as a segmented control (JobDeliveryFields). */
+.project-clad-delivery-mode-radios,
+.project-clad-delivery-plan-mode {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  padding: 0.25rem;
+  border-radius: 0.75rem;
+  background: rgb(0 0 0 / 0.25);
+}
+
+.project-clad-delivery-mode__option,
+.project-clad-delivery-plan-mode__option {
+  position: relative;
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  justify-content: center;
+  min-height: 2.5rem;
+  padding: 0 0.875rem;
+  border-radius: 0.5625rem;
+  color: #c7d0db;
+  font-size: 0.875rem;
+  cursor: pointer;
+}
+
+.project-clad-delivery-mode__option input,
+.project-clad-delivery-plan-mode__option input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.project-clad-delivery-mode__option:has(input:checked),
+.project-clad-delivery-plan-mode__option:has(input:checked) {
+  background: rgb(237 241 245 / 0.14);
+  color: #fff;
+  font-weight: 600;
+}
+
+.project-clad-delivery-mode__option:has(input:focus-visible),
+.project-clad-delivery-plan-mode__option:has(input:focus-visible) {
+  outline: 2px solid var(--color-accent);
+  outline-offset: -2px;
+}
+
+.project-clad-delivery-mode__label,
+.project-clad-delivery-plan-mode__label {
+  color: inherit;
+}
+
+/* Preferred delivery date + window. */
+.project-clad-preferred-delivery-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0.75rem;
+}
+
+.project-clad-preferred-delivery-field {
+  flex: 1 1 10rem;
+  min-width: 0;
+}
+
+.project-clad-preferred-delivery-between {
+  padding-bottom: 0.75rem;
+  color: var(--color-on-surface-secondary);
+}
+
+/* ---- buttons */
+
+.project-clad-actions,
+.project-clad-reject-modal-actions,
+.project-clad-edit-project-modal__footer-actions,
+.project-clad-edit-project-modal__unsaved-actions,
+.project-clad-edit-project-modal__member-actions__buttons {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0.625rem;
+}
+
+.project-clad-modal .project-clad-button,
+.project-clad-edit-project-modal__unsaved-dialog .project-clad-button,
+.project-clad-add-member-popover .project-clad-button {
+  min-height: 2.75rem;
+  padding: 0 1.25rem;
+  border-radius: 0.75rem;
+  font-size: 0.875rem;
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+/* Secondary actions read as outlines; the form's main action stays the frost fill. */
+.project-clad-modal .project-clad-edit-project-modal__btn-secondary,
+.project-clad-modal [data-projectclad-reject-cancel],
+.project-clad-modal [data-projectclad-pricing-modal-cancel],
+.project-clad-modal [data-projectclad-edit-save-close],
+.project-clad-modal [data-projectclad-edit-save-no],
+.project-clad-modal [data-projectclad-account-not-setup-dismiss],
+.project-clad-modal [data-projectclad-edit-project-cancel],
+.project-clad-edit-project-modal__unsaved-dialog .project-clad-button:not(.project-clad-edit-project-modal__btn-primary) {
+  border-color: rgb(237 241 245 / 0.22);
+  background: none;
+  color: var(--color-on-surface);
+}
+
+@media (hover: hover) {
+  .project-clad-modal .project-clad-edit-project-modal__btn-secondary:hover,
+  .project-clad-modal [data-projectclad-reject-cancel]:hover,
+  .project-clad-modal [data-projectclad-pricing-modal-cancel]:hover,
+  .project-clad-modal [data-projectclad-edit-save-close]:hover,
+  .project-clad-modal [data-projectclad-edit-save-no]:hover,
+  .project-clad-modal [data-projectclad-account-not-setup-dismiss]:hover,
+  .project-clad-modal [data-projectclad-edit-project-cancel]:hover,
+  .project-clad-edit-project-modal__unsaved-dialog .project-clad-button:not(.project-clad-edit-project-modal__btn-primary):hover {
+    border-color: rgb(237 241 245 / 0.4);
+    background: rgb(237 241 245 / 0.08);
+  }
+}
+
+/* ---- tables (fulfilment, documents, batch) */
+
+.project-clad-modal table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.875rem;
+}
+
+.project-clad-modal th {
+  padding: 0 0.5rem 0.5rem 0;
+  color: var(--color-on-surface-secondary);
+  font-size: 0.75rem;
+  font-weight: 500;
+  text-align: left;
+}
+
+.project-clad-modal td {
+  padding: 0.625rem 0.5rem 0.625rem 0;
+  border-top: 1px solid rgb(237 241 245 / 0.08);
+  vertical-align: middle;
+}
+
+.project-clad-modal a {
+  color: #dde3ea;
+  text-underline-offset: 0.2em;
+}
+
+/* ---- edit project */
+
+.project-clad-edit-project-modal__layout {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-areas:
+    "details delivery"
+    "neworder neworder"
+    "members members"
+    "danger danger"
+    "footer footer";
+  gap: 0.75rem;
+}
+
+.project-clad-edit-project-modal__main-form {
+  display: contents;
+}
+
+.project-clad-edit-modal__section {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  min-width: 0;
+  padding: 1.125rem 1.25rem;
+  border-radius: 1rem;
+  background: rgb(0 0 0 / 0.18);
+}
+
+.project-clad-edit-project-modal__cell-details {
+  grid-area: details;
+}
+
+.project-clad-edit-project-modal__cell-delivery {
+  grid-area: delivery;
+}
+
+.project-clad-edit-project-modal__cell-new-order {
+  grid-area: neworder;
+}
+
+.project-clad-edit-project-modal__cell-footer {
+  grid-area: footer;
+  padding-top: 0.25rem;
+}
+
+.project-clad-edit-project-modal__cell-members {
+  grid-area: members;
+}
+
+.project-clad-edit-project-modal__cell-danger {
+  grid-area: danger;
+}
+
+.project-clad-edit-project-modal__new-order-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.75rem;
+}
+
+.project-clad-edit-project-modal__new-order-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.625rem;
+}
+
+.project-clad-edit-project-modal__new-order-actions .project-clad-edit-project-modal__footer-actions {
+  order: 2;
+}
+
+/* Members. */
+.project-clad-member-list {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.project-clad-member-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+  padding: 0.75rem 0;
+  border-top: 1px solid rgb(237 241 245 / 0.08);
+}
+
+.project-clad-member-row:first-child {
+  border-top: 0;
+}
+
+.project-clad-member-row__main {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.project-clad-member-row__name {
+  font-weight: 600;
+}
+
+.project-clad-member-row__email {
+  color: var(--color-on-surface-secondary);
+  font-size: 0.8125rem;
+  overflow-wrap: anywhere;
+}
+
+.project-clad-member-row__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.project-clad-member-row__actions .project-clad-button {
+  min-height: 2.25rem;
+  padding: 0 0.875rem;
+  border-color: rgb(237 241 245 / 0.22);
+  background: none;
+  color: var(--color-on-surface);
+  font-size: 0.8125rem;
+}
+
+/* Role picker (<details> dropdown, project-main.js syncs the label). */
+.project-clad-member-role-select {
+  position: relative;
+  margin-top: 0.375rem;
+}
+
+.project-clad-member-role-select__trigger {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  min-height: 2.75rem;
+  padding: 0 0.75rem;
+  border: 1px solid rgb(237 241 245 / 0.14);
+  border-radius: 0.625rem;
+  background: rgb(0 0 0 / 0.22);
+  font-size: 0.9375rem;
+  cursor: pointer;
+  list-style: none;
+}
+
+.project-clad-member-role-select__trigger::-webkit-details-marker {
+  display: none;
+}
+
+.project-clad-member-role-select__panel {
+  position: absolute;
+  z-index: 5;
+  top: calc(100% + 0.25rem);
+  right: 0;
+  left: 0;
+  padding: 0.25rem;
+  border: 1px solid var(--glass-edge);
+  border-radius: 0.75rem;
+  background: var(--color-surface-secondary);
+  box-shadow: var(--shadow-lg);
+}
+
+.project-clad-member-role-select__option {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.625rem 0.75rem;
+  border-radius: 0.5rem;
+  color: var(--color-on-surface);
+  cursor: pointer;
+}
+
+.project-clad-member-role-select__option:hover {
+  background: rgb(237 241 245 / 0.08);
+}
+
+.project-clad-member-role-select__input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.project-clad-member-role-select__option:has(input:checked) {
+  color: var(--color-accent);
+}
+
+/* Member typeahead. */
+.project-clad-member-typeahead {
+  position: relative;
+}
+
+.project-clad-member-typeahead__list {
+  position: absolute;
+  z-index: 6;
+  top: calc(100% + 0.25rem);
+  right: 0;
+  left: 0;
+  max-height: 14rem;
+  margin: 0;
+  padding: 0.25rem;
+  overflow-y: auto;
+  border: 1px solid var(--glass-edge);
+  border-radius: 0.75rem;
+  background: var(--color-surface-secondary);
+  box-shadow: var(--shadow-lg);
+  list-style: none;
+}
+
+.project-clad-member-typeahead__item {
+  padding: 0.5rem 0.75rem;
+  border-radius: 0.5rem;
+  cursor: pointer;
+}
+
+.project-clad-member-typeahead__item:hover,
+.project-clad-member-typeahead__item[aria-selected="true"] {
+  background: rgb(237 241 245 / 0.08);
+}
+
+/* Danger zone. */
+.project-clad-edit-modal__danger {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem 1rem;
+  padding: 1rem 1.25rem;
+  border: 1px solid rgb(255 122 122 / 0.3);
+  border-radius: 1rem;
+}
+
+.project-clad-edit-modal__danger-title {
+  margin: 0;
+  color: var(--color-critical);
+  font-weight: 600;
+}
+
+.project-clad-edit-modal__danger-text {
+  margin: 0.125rem 0 0;
+  color: var(--color-on-surface-secondary);
+  font-size: 0.8125rem;
+}
+
+.project-clad-edit-modal__danger .project-clad-button {
+  border-color: rgb(255 122 122 / 0.45);
+  background: none;
+  color: var(--color-critical);
+}
+
+.project-clad-edit-project-modal__unsaved-dialog {
+  width: min(26rem, 100%);
+}
+
+/* ---- delivery & status */
+
+.project-clad-delivery-modal-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  padding: 0.25rem;
+  border-radius: 0.75rem;
+  background: rgb(0 0 0 / 0.25);
+}
+
+.project-clad-delivery-modal-tabs__btn {
+  flex: 1 1 auto;
+  min-height: 2.5rem;
+  padding: 0 0.875rem;
+  border: 0;
+  border-radius: 0.5625rem;
+  background: none;
+  color: #c7d0db;
+  font-size: 0.875rem;
+  cursor: pointer;
+}
+
+.project-clad-delivery-modal-tabs__btn.is-active {
+  background: rgb(237 241 245 / 0.14);
+  color: #fff;
+  font-weight: 600;
+}
+
+.project-clad-order-delivery-modal__body,
+.project-clad-delivery-modal-tab-panel,
+.project-clad-delivery-plan,
+.project-clad-delivery-plan__section,
+.project-clad-delivery-plan__panel,
+.project-clad-delivery-fulfillment-section,
+.project-clad-fulfil-block {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  min-width: 0;
+}
+
+.project-clad-delivery-plan__section,
+.project-clad-fulfil-block {
+  padding: 1rem 1.125rem;
+  border-radius: 1rem;
+  background: rgb(0 0 0 / 0.18);
+}
+
+.project-clad-delivery-recurring-schedule__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr));
+  gap: 0.75rem;
+}
+
+.project-clad-delivery-fee-preview {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0.5rem;
+  font-size: 0.875rem;
+}
+
+.project-clad-delivery-fee-preview__total {
+  color: var(--color-on-surface);
+  font-weight: 600;
+}
+
+/* Delivery progress meter (DeliveryProgressMeter). */
+.project-clad-fulfil-progress {
+  display: flex;
+  flex-direction: column;
+  gap: 0.375rem;
+}
+
+.project-clad-fulfil-progress__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.75rem;
+  font-size: 0.875rem;
+}
+
+.project-clad-fulfil-progress__pct {
+  font-weight: 700;
+}
+
+.project-clad-fulfil-progress__units,
+.project-clad-fulfil-progress__note {
+  color: var(--color-on-surface-secondary);
+  font-size: 0.8125rem;
+}
+
+.project-clad-fulfil-progress__track {
+  height: 0.375rem;
+  overflow: hidden;
+  border-radius: 9999px;
+  background: rgb(237 241 245 / 0.1);
+}
+
+.project-clad-fulfil-progress__fill {
+  height: 100%;
+  border-radius: inherit;
+  background: var(--color-success);
+}
+
+.project-clad-fulfil-hint,
+.project-clad-fulfil-empty {
+  color: var(--color-on-surface-secondary);
+  font-size: 0.8125rem;
+}
+
+.project-clad-fulfil-actions,
+.project-clad-batch-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.625rem;
+}
+
+.project-clad-fulfil-qty input,
+.project-clad-batch-row input[type="number"] {
+  width: 5rem;
+}
+
+.project-clad-batch-list {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.project-clad-batch-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1rem;
+  padding: 0.75rem 0;
+  border-top: 1px solid rgb(237 241 245 / 0.08);
+}
+
+/* Reorder dialog line list (built by project-main.js). */
+.project-clad-reorder-order-lines {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.project-clad-reorder-order-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.project-clad-reorder-order-line__label {
+  min-width: 0;
+  color: var(--color-on-surface);
+}
+
+/* ---- product drawing lightbox (project-line-image-lightbox.js, mounted on <body>) */
+
+.project-clad-line-image-lightbox {
+  position: fixed;
+  z-index: 120;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 2rem;
+  background: rgb(8 11 16 / 0.82);
+  opacity: 0;
+  pointer-events: none;
+}
+
+.project-clad-line-image-lightbox.is-open {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.project-clad-line-image-lightbox__figure {
+  max-width: min(64rem, 100%);
+  max-height: 100%;
+  margin: 0;
+  padding: 1rem;
+  border-radius: 1rem;
+  background: #f4f6f8;
+}
+
+.project-clad-line-image-lightbox__img {
+  max-width: 100%;
+  max-height: calc(100dvh - 6rem);
+  object-fit: contain;
+}
+
+.project-clad-line-image-lightbox__close {
+  position: fixed;
+  top: 1.5rem;
+  right: 1.5rem;
+  display: grid;
+  place-items: center;
+  width: var(--spacing-touch-target);
+  height: var(--spacing-touch-target);
+  padding: 0;
+  border: 1px solid var(--glass-edge);
+  border-radius: 9999px;
+  background: rgb(30 38 49 / 0.9);
+  color: var(--color-on-surface);
+  font-size: 1.5rem;
+  cursor: pointer;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .project-clad-line-image-lightbox {
+    transition: opacity 180ms var(--ease-ui);
+  }
+}
+
+@media (max-width: 767px) {
+  .project-clad-modal-backdrop,
+  .project-clad-edit-project-modal__unsaved-backdrop {
+    align-items: flex-end;
+    padding: 0.5rem;
+  }
+  .project-clad-modal {
+    max-height: calc(100dvh - 1rem);
+    padding: 1.125rem;
+    border-radius: 1.25rem 1.25rem 1rem 1rem;
+  }
+  .project-clad-edit-project-modal__layout {
+    grid-template-columns: 1fr;
+    grid-template-areas:
+      "details"
+      "delivery"
+      "neworder"
+      "members"
+      "danger"
+      "footer";
+  }
+  .project-clad-form-grid,
+  .project-clad-edit-project-modal__new-order-fields {
+    grid-template-columns: 1fr;
+  }
+  .project-clad-modal .project-clad-actions .project-clad-button,
+  .project-clad-edit-project-modal__footer-actions .project-clad-button {
+    flex: 1;
+  }
+}
+
+/* ============================================================================ small screens */
+
+@media (max-width: 599px) {
+  .project-clad-container {
+    padding-top: 1.25rem;
+  }
+}
