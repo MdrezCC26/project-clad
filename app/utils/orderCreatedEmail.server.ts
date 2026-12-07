@@ -1,3 +1,4 @@
+import { DISCOUNT_PROPERTY, LIST_PRICE_PROPERTY } from "./lineDiscount";
 import prisma from "../db.server";
 import {
   getCustomerRowFromFetchedMap,
@@ -80,7 +81,16 @@ function propertiesBlockStaff(
   if (!props?.length) return "";
   const lines = props
     .filter((p) => p.name && !String(p.name).startsWith("__"))
-    .map((p) => `      · ${p.name}: ${decodePropertyValue(p.value)}`);
+    .map((p) => {
+      /* Customer discount notes from save-job: readable names for staff. */
+      const name =
+        p.name === LIST_PRICE_PROPERTY
+          ? "List price (before discount)"
+          : p.name === DISCOUNT_PROPERTY
+            ? "Customer discount"
+            : p.name;
+      return `      · ${name}: ${decodePropertyValue(p.value)}`;
+    });
   return lines.length ? `\n      Properties:\n${lines.join("\n")}` : "";
 }
 

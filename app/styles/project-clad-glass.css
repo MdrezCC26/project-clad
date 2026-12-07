@@ -3137,6 +3137,19 @@ details.project-clad-edit-mode .project-clad-order-line-tile__col--actions {
   white-space: nowrap;
 }
 
+/* Customer discount fixed at save: list price struck through, discount name below. */
+.pc-od-price__was {
+  opacity: 0.7;
+  margin-right: 0.15em;
+}
+
+.pc-od-price__discount {
+  display: block;
+  color: var(--color-on-surface-secondary);
+  font-size: 0.75rem;
+  white-space: nowrap;
+}
+
 .pc-od-price-edit {
   justify-content: flex-end;
 }
@@ -5552,6 +5565,51 @@ details.project-clad-edit-mode .project-clad-order-po-pdf__empty {
 .project-clad-batch-row__meta {
   color: var(--color-on-surface-secondary);
   font-size: 0.8125rem;
+}
+
+/* Documents: packing slip buttons, then one card per confirmed drop. `:not([hidden])` so the
+   flex layout never overrides the tab script hiding other orders' documents. */
+[data-projectclad-delivery-documents-job]:not([hidden]) {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.project-clad-slip-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+/* Outlined on the dark card (like Edit order), so the label always reads clearly. */
+.project-clad-slip-links .project-clad-slip-link {
+  flex: 1 1 12rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  min-height: 2.75rem;
+  padding: 0.625rem 1rem;
+  border: 1px solid var(--color-border);
+  border-radius: 0.75rem;
+  background: rgb(255 255 255 / 0.04);
+  color: var(--color-on-surface);
+  font-weight: 600;
+  font-size: 0.9375rem;
+  text-align: center;
+  text-decoration: none;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.project-clad-slip-links .project-clad-slip-link:hover {
+  background: rgb(255 255 255 / 0.09);
+  border-color: rgb(237 241 245 / 0.28);
+  color: var(--color-on-surface);
+}
+
+.project-clad-slip-links .project-clad-slip-link:focus-visible {
+  outline: 2px solid var(--color-on-surface);
+  outline-offset: 2px;
 }
 
 /* Documents: one card per confirmed drop. */

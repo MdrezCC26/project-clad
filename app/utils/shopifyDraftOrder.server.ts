@@ -4,6 +4,7 @@ import { getShopDeliveryFee } from "./shopDeliveryFee.server";
 import prisma from "../db.server";
 import { getOfflineAccessTokenForShop } from "./adminCustomers.server";
 import { decodePropertyValue } from "./htmlQuote";
+import { readSavedLineDiscount } from "./lineDiscount";
 import {
   parseOrderLineCapture,
   parseVariantSnapshot,
@@ -28,6 +29,8 @@ export type DraftOrderLineItemInput = {
   title?: string;
   originalUnitPriceAmount?: string;
   customAttributes?: DraftOrderCustomAttribute[];
+  /** Per-unit fixed discount (Shopify applies FIXED_AMOUNT line discounts to each unit). */
+  appliedDiscount?: { title: string; amountPerUnit: string };
 };
 
 export type DraftOrderShippingLineInput = {
@@ -100,6 +103,9 @@ export async function createShopifyDraftOrder(
     lineItems: input.lineItems.map((li) =>
       buildLineItemInput(li, input.currencyCode),
     ),
+    /* Saved prices already include the customer's automatic discount (fixed at save), so
+       Shopify must not apply it a second time. */
+    acceptAutomaticDiscounts: false,
   };
 
   if (input.shippingLine) {
@@ -229,6 +235,13 @@ function buildLineItemInput(
       out.priceOverride = {
         amount: li.priceOverrideAmount,
         currencyCode,
+      };
+    }
+    if (li.appliedDiscount) {
+      out.appliedDiscount = {
+        title: li.appliedDiscount.title,
+        value: Number(li.appliedDiscount.amountPerUnit),
+        valueType: "FIXED_AMOUNT",
       };
     }
     return out;
@@ -372,11 +385,22 @@ export async function createBackupDraftOrderForJob(args: {
 
     const hasVariant = Boolean(item.variantId?.trim());
     if (hasVariant) {
+      /* A customer discount saved with the line shows in Shopify as list price minus a named
+         line discount; per unit, so the total still equals the saved price × quantity. */
+      const discount = readSavedLineDiscount(item.customData, unitPrice);
       return {
         variantId: item.variantId,
         quantity: item.quantity,
-        priceOverrideAmount: unitPrice,
+        priceOverrideAmount: discount ? discount.listUnitPrice.toFixed(2) : unitPrice,
         customAttributes: customAttributes.length ? customAttributes : undefined,
+        ...(discount
+          ? {
+              appliedDiscount: {
+                title: discount.title,
+                amountPerUnit: discount.perUnitAmount.toFixed(2),
+              },
+            }
+          : {}),
       };
     }
     return {

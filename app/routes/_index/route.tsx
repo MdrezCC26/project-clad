@@ -1,10 +1,13 @@
 import type { LoaderFunctionArgs } from "react-router";
-import { redirect, Form, useLoaderData } from "react-router";
-
-import { login } from "../../shopify.server";
+import { redirect } from "react-router";
 
 import styles from "./styles.module.css";
 
+/**
+ * The app's root URL. Shopify opens the app with `?shop=…`, which goes straight to the admin
+ * (Home). Without it (opened directly, or the admin reloaded mid-deploy) show a plain
+ * ProjectClad page instead of the template's login form.
+ */
 export const loader = async ({ request }: LoaderFunctionArgs) => {
   const url = new URL(request.url);
 
@@ -12,45 +15,30 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
     throw redirect(`/app?${url.searchParams.toString()}`);
   }
 
-  return { showForm: Boolean(login) };
+  return null;
 };
 
 export default function App() {
-  const { showForm } = useLoaderData<typeof loader>();
-
   return (
     <div className={styles.index}>
       <div className={styles.content}>
-        <h1 className={styles.heading}>A short heading about [your app]</h1>
+        <h1 className={styles.heading}>ProjectClad</h1>
         <p className={styles.text}>
-          A tagline about [your app] that describes your value proposition.
+          Projects, orders and deliveries for Canadian Cladding.
         </p>
-        {showForm && (
-          <Form className={styles.form} method="post" action="/auth/login">
-            <label className={styles.label}>
-              <span>Shop domain</span>
-              <input className={styles.input} type="text" name="shop" />
-              <span>e.g: my-shop-domain.myshopify.com</span>
-            </label>
-            <button className={styles.button} type="submit">
-              Log in
-            </button>
-          </Form>
-        )}
-        <ul className={styles.list}>
-          <li>
-            <strong>Product feature</strong>. Some detail about your feature and
-            its benefit to your customer.
-          </li>
-          <li>
-            <strong>Product feature</strong>. Some detail about your feature and
-            its benefit to your customer.
-          </li>
-          <li>
-            <strong>Product feature</strong>. Some detail about your feature and
-            its benefit to your customer.
-          </li>
-        </ul>
+        <p className={styles.hint}>
+          Open ProjectClad from your Shopify admin under <strong>Apps</strong>. If you
+          came from the admin and see this page, the app was probably updating.{" "}
+          <a
+            className={styles.link}
+            href="https://admin.shopify.com"
+            target="_top"
+            rel="noreferrer"
+          >
+            Go to Shopify admin
+          </a>{" "}
+          and open ProjectClad again.
+        </p>
       </div>
     </div>
   );

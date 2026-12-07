@@ -300,3 +300,69 @@ export async function listJobsForAdmin(shop: string, projectId: string) {
     lineCount: j._count.items,
   }));
 }
+
+/** Owner + member customer ids per project, for searching projects by customer email. */
+export async function listProjectCustomerIdsForAdmin(shop: string) {
+  const rows = await prisma.project.findMany({
+    where: { shop: shopStringFilter(shop) },
+    select: { id: true, ownerCustomerId: true, members: { select: { customerId: true } } },
+  });
+  return rows.map((r) => ({
+    projectId: r.id,
+    customerIds: [r.ownerCustomerId, ...r.members.map((m) => m.customerId)],
+  }));
+}
+
+/** One project for the admin Projects tab: details, people and orders. */
+export async function loadProjectDetailForAdmin(shop: string, projectId: string) {
+  const project = await prisma.project.findFirst({
+    where: { id: projectId, shop: shopStringFilter(shop) },
+    select: {
+      id: true,
+      name: true,
+      poNumber: true,
+      companyName: true,
+      ownerCustomerId: true,
+      createdAt: true,
+      members: { select: { customerId: true, role: true } },
+      jobs: {
+        orderBy: { sortOrder: "asc" },
+        select: {
+          id: true,
+          name: true,
+          orderNumber: true,
+          purchaseOrderNumber: true,
+          orderLifecycleStatus: true,
+          isLocked: true,
+          createdAt: true,
+          orderLink: { select: { orderName: true } },
+          _count: { select: { items: true } },
+        },
+      },
+    },
+  });
+  if (!project) return null;
+  return {
+    id: project.id,
+    name: project.name,
+    poNumber: project.poNumber,
+    companyName: project.companyName,
+    ownerCustomerId: project.ownerCustomerId,
+    createdAt: project.createdAt.toISOString(),
+    members: project.members
+      .filter((m) => m.customerId !== project.ownerCustomerId)
+      .map((m) => ({ customerId: m.customerId, role: m.role })),
+    jobs: project.jobs.map((j) => ({
+      id: j.id,
+      name: j.name,
+      orderNumber: j.orderNumber,
+      purchaseOrderNumber: j.purchaseOrderNumber,
+      status: j.orderLifecycleStatus,
+      createdAt: j.createdAt.toISOString(),
+      lineCount: j._count.items,
+      shopifyOrderName: j.orderLink?.orderName ?? null,
+      /* Same rule as the old Settings delete: placed (linked) or locked orders can't be deleted. */
+      locked: j.isLocked || Boolean(j.orderLink),
+    })),
+  };
+}

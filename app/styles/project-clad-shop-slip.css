@@ -310,6 +310,33 @@ body {
   margin-bottom: 8px;
 }
 
+/* Priced slip: price boxes next to Qty, totals above the operator line. */
+.qty-box--price .qval {
+  font-size: 14px;
+}
+
+.totals-table {
+  margin: 2px 0 10px auto;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+
+.totals-table td {
+  padding: 1px 0 1px 16px;
+  text-align: right;
+}
+
+.totals-table td:first-child {
+  color: #555;
+}
+
+.totals-table tr.totals-row--total td {
+  border-top: 1.5px solid #111;
+  padding-top: 3px;
+  font-weight: bold;
+  color: #111;
+}
+
   .doc-footer .signature-line {
     margin-top: 14px;
   }

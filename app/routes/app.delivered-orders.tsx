@@ -1,26 +1,11 @@
-import { useLoaderData } from "react-router";
 import type { LoaderFunctionArgs } from "react-router";
-import { AdminOrderQueuePage } from "../components/AdminOrderQueuePage";
+import { redirect } from "react-router";
 import { authenticate } from "../shopify.server";
-import { loadAdminOrderQueueJobs } from "../utils/adminOrderQueue.server";
 
+/** Old page: orders now live on /app/orders (tabs + one order at a time). */
 export const loader = async ({ request }: LoaderFunctionArgs) => {
-  const { session } = await authenticate.admin(request);
-  const jobs = await loadAdminOrderQueueJobs(session.shop, ["delivered"]);
-  return { shop: session.shop, jobs };
+  await authenticate.admin(request);
+  const url = new URL(request.url);
+  url.searchParams.set("tab", "delivered");
+  return redirect(`/app/orders?${url.searchParams.toString()}`);
 };
-
-export default function DeliveredOrdersPage() {
-  const { jobs, shop } = useLoaderData<typeof loader>();
-
-  return (
-    <AdminOrderQueuePage
-      jobs={jobs}
-      shop={shop}
-      pageHeading="Delivered queue"
-      sectionHeading='Delivered (stays here until "Paid")'
-      description="Orders with a fulfillment photo or manual Delivered status appear here until marked Paid."
-      emptyMessage="No delivered orders."
-    />
-  );
-}
