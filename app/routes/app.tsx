@@ -18,10 +18,9 @@ export default function App() {
   return (
     <AppProvider embedded apiKey={apiKey}>
       <s-app-nav>
-        <s-link href="/app">Ordered</s-link>
-        <s-link href="/app/delivered-orders">Delivered</s-link>
-        <s-link href="/app/order-tabs">Started & paid</s-link>
-        <s-link href="/app/project-tools">Move & merge</s-link>
+        {/* Opening the app lands on /app = Home (version + what's new). */}
+        <s-link href="/app">Home</s-link>
+        <s-link href="/app/orders">Orders</s-link>
         <s-link href="/app/settings">Settings</s-link>
       </s-app-nav>
       <Outlet />

@@ -128,6 +128,10 @@ import {
 } from "../utils/batchDelivery.server";
 import { formatPhoneNumber, phoneTelHref } from "../utils/phoneFormat";
 import { resolveColourCatalogueLine } from "../utils/colourCatalogue";
+import {
+  readSavedLineDiscount,
+  withoutSavedLineDiscount,
+} from "../utils/lineDiscount";
 import { duplicateUploadPartMirrorsForCopiedJobItem } from "../utils/uploadPartMirror.server";
 import { createDeliveredOrderReorder } from "../utils/reorderDeliveredOrder.server";
 import { parseReorderQuantityOverrides } from "../utils/reorderDeliveredOrder";
@@ -1288,6 +1292,8 @@ type JobView = {
   purchaseOrderPdfUrl: string | null;
   /** Standalone shop cut sheet / packing slip document, opened in a new tab. */
   shopSlipUrl: string;
+  /** The same slip with unit prices, line totals and the Payment summary totals. */
+  shopSlipPricedUrl: string;
   deliveryPhases: DeliveryPhaseView[];
   deliveredPercent: number;
   deliveryPlanMode: string | null;
@@ -3659,6 +3665,10 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
           `/apps/project-clad/shop-slip?id=${encodeURIComponent(project.id)}&jobId=${encodeURIComponent(job.id)}`,
           request,
         ),
+        shopSlipPricedUrl: mergeAppProxyParamsFromRequest(
+          `/apps/project-clad/shop-slip?id=${encodeURIComponent(project.id)}&jobId=${encodeURIComponent(job.id)}&prices=1`,
+          request,
+        ),
         deliveryPhases,
         deliveredPercent,
         deliveryPlanMode: job.deliveryPlanMode ?? null,
@@ -4471,6 +4481,23 @@ export const action = async ({ request }: ActionFunctionArgs) => {
                         props,
                         u.note,
                       ) as unknown as Prisma.InputJsonValue;
+                    }
+                  }
+                  /* A manual unit price replaces the saved customer discount: drop its note so
+                     the page and the Shopify draft order don't show a stale discount. */
+                  if (
+                    priceStr !== null &&
+                    Math.round(Number(priceStr) * 100) !==
+                      Math.round(Number(row.priceSnapshot) * 100)
+                  ) {
+                    const current = data.customData ?? row.customData;
+                    if (Array.isArray(current)) {
+                      const stripped = withoutSavedLineDiscount(
+                        current as { name: string; value: string }[],
+                      );
+                      if (stripped.length !== current.length) {
+                        data.customData = stripped as unknown as Prisma.InputJsonValue;
+                      }
                     }
                   }
                   await prisma.jobItem.update({
@@ -9135,6 +9162,31 @@ export default function ProjectDetailPage() {
               >
                 <section className="project-clad-fulfil-block">
                   <h3 className="project-clad-fulfil-block__title">
+                    Downloads
+                  </h3>
+                  <div className="project-clad-slip-links">
+                    <a
+                      className="project-clad-slip-link"
+                      href={job.shopSlipUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >
+                      Packing slip
+                    </a>
+                    {canViewPricing ? (
+                      <a
+                        className="project-clad-slip-link"
+                        href={job.shopSlipPricedUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                      >
+                        Packing slip with prices
+                      </a>
+                    ) : null}
+                  </div>
+                </section>
+                <section className="project-clad-fulfil-block">
+                  <h3 className="project-clad-fulfil-block__title">
                     Delivery records
                   </h3>
                   <OrderDeliveryDocumentsPanel job={job} />
@@ -10443,9 +10495,35 @@ export default function ProjectDetailPage() {
                                             <span className="pc-od-price__total">
                                               {formatPrice(lineTotalDisplay)}
                                             </span>
-                                            <span className="pc-od-price__unit">
-                                              {formatPrice(item.priceSnapshot)} / unit
-                                            </span>
+                                            {(() => {
+                                              const discount = readSavedLineDiscount(
+                                                item.properties,
+                                                item.priceSnapshot,
+                                              );
+                                              if (!discount) {
+                                                return (
+                                                  <span className="pc-od-price__unit">
+                                                    {formatPrice(item.priceSnapshot)} / unit
+                                                  </span>
+                                                );
+                                              }
+                                              /* Customer discount fixed at save: list price struck
+                                                 through, then the discount, like the cart. */
+                                              return (
+                                                <>
+                                                  <span className="pc-od-price__unit">
+                                                    <s className="pc-od-price__was">
+                                                      <span className="project-clad-sr-only">Was </span>
+                                                      {formatPrice(discount.listUnitPrice)}
+                                                    </s>{" "}
+                                                    {formatPrice(item.priceSnapshot)} / unit
+                                                  </span>
+                                                  <span className="pc-od-price__discount">
+                                                    {discount.title} (−{formatPrice(discount.perUnitAmount)} / unit)
+                                                  </span>
+                                                </>
+                                              );
+                                            })()}
                                           </div>
                                         )}
                                         {canEdit && !job.isLocked ? (

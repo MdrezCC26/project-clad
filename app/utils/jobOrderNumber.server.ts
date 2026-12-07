@@ -108,12 +108,28 @@ export async function setManualJobOrderNumberForShop(
 
   const conflict = await prisma.job.findFirst({
     where: { orderNumber, NOT: { id: jobId } },
-    select: { id: true },
+    select: {
+      name: true,
+      createdAt: true,
+      project: { select: { name: true, companyName: true, shop: true } },
+    },
   });
   if (conflict) {
+    /* "Order 1378 already exists - Project - Order name - Company - 2026-12-07" */
+    const details = [
+      conflict.project.name,
+      conflict.name,
+      conflict.project.companyName?.trim() || null,
+      conflict.createdAt.toISOString().slice(0, 10),
+    ].filter(Boolean);
+    /* Numbers are unique across every store that shares this database (dev + live). */
+    const otherShop =
+      conflict.project.shop.trim().toLowerCase() !== shop.trim().toLowerCase()
+        ? ` (on ${conflict.project.shop})`
+        : "";
     return {
       ok: false,
-      error: `Number #${orderNumber} is already used by another order.`,
+      error: `Order ${orderNumber} already exists - ${details.join(" - ")}${otherShop}`,
     };
   }
 

@@ -33,6 +33,7 @@ export type AdminOrderQueueJobRow = {
   createdAt: string;
   projectId: string;
   projectName: string;
+  companyName: string | null;
   orderLifecycleStatus: "ordered" | "delivered";
   paidAt: string | null;
   orderName: string | null;
@@ -82,6 +83,7 @@ export async function loadAdminOrderQueueJobs(
           shipProvince: true,
           shipPostal: true,
           shipCountry: true,
+          companyName: true,
         },
       },
       orderLink: { select: { orderName: true } },
@@ -132,6 +134,7 @@ export async function loadAdminOrderQueueJobs(
                 shipProvince: true,
                 shipPostal: true,
                 shipCountry: true,
+                companyName: true,
               },
             },
             orderLink: { select: { orderName: true } },
@@ -210,6 +213,7 @@ export async function loadAdminOrderQueueJobs(
       createdAt: job.createdAt.toISOString(),
       projectId: job.project.id,
       projectName: job.project.name,
+      companyName: job.project.companyName?.trim() || null,
       orderLifecycleStatus: job.orderLifecycleStatus as "ordered" | "delivered",
       paidAt: job.paidAt?.toISOString() ?? null,
       orderName: job.orderLink?.orderName ?? null,

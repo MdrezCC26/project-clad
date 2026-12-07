@@ -37,6 +37,11 @@ import {
   legsFromLineProperties,
 } from "../utils/shapeProfile";
 import { getAuthoritativeSavedCartPrices } from "../utils/savedCartPricing.server";
+import {
+  applyCustomerAutomaticDiscounts,
+  DISCOUNT_PROPERTY,
+  LIST_PRICE_PROPERTY,
+} from "../utils/customerDiscountPricing.server";
 import { CartPricingError } from "../utils/calculatorPricing.server";
 import { decodePropertyValue } from "../utils/htmlQuote";
 import { isPrePlacedOrderLifecycle } from "../utils/orderLifecycle.shared";
@@ -603,6 +608,44 @@ async function saveJobAction(request: Request) {
       },
       { status: 503 },
     );
+  }
+
+  /* Customer-specific automatic discounts: save what Shopify charges this customer. The price
+     is fixed from here on; later discount changes only affect parts saved afterwards. Shopify
+     being unreachable must not block a save, so fall back to list price and log it. */
+  items = items.map((item) => ({
+    ...item,
+    properties: item.properties?.filter(
+      (p) => p.name !== LIST_PRICE_PROPERTY && p.name !== DISCOUNT_PROPERTY,
+    ),
+  }));
+  if (customerId) {
+    try {
+      const discounted = await applyCustomerAutomaticDiscounts({
+        shop,
+        customerId,
+        lines: items.map((item) => ({
+          variantId: item.variantId,
+          quantity: item.quantity,
+          unitPrice: item.priceSnapshot.toString(),
+        })),
+      });
+      items = items.map((item, index) => {
+        const d = discounted[index];
+        if (!d?.discount) return item;
+        return {
+          ...item,
+          priceSnapshot: new Prisma.Decimal(d.unitPrice),
+          properties: [
+            ...(item.properties ?? []),
+            { name: LIST_PRICE_PROPERTY, value: d.discount.listUnitPrice },
+            { name: DISCOUNT_PROPERTY, value: d.discount.title },
+          ],
+        };
+      });
+    } catch (error) {
+      console.warn("[save-job] customer discount pricing skipped; saving list prices:", error);
+    }
   }
 
   void publishSavedCustomShapes(shop, items);

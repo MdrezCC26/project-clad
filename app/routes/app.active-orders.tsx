@@ -1,26 +1,11 @@
-import { useLoaderData } from "react-router";
 import type { LoaderFunctionArgs } from "react-router";
-import { AdminOrderQueuePage } from "../components/AdminOrderQueuePage";
+import { redirect } from "react-router";
 import { authenticate } from "../shopify.server";
-import { loadAdminOrderQueueJobs } from "../utils/adminOrderQueue.server";
 
+/** Old page: orders now live on /app/orders (tabs + one order at a time). */
 export const loader = async ({ request }: LoaderFunctionArgs) => {
-  const { session } = await authenticate.admin(request);
-  const jobs = await loadAdminOrderQueueJobs(session.shop, ["ordered"]);
-  return { shop: session.shop, jobs };
+  await authenticate.admin(request);
+  const url = new URL(request.url);
+  url.searchParams.set("tab", "ordered");
+  return redirect(`/app/orders?${url.searchParams.toString()}`);
 };
-
-export default function ActiveOrdersPage() {
-  const { jobs, shop } = useLoaderData<typeof loader>();
-
-  return (
-    <AdminOrderQueuePage
-      jobs={jobs}
-      shop={shop}
-      pageHeading="Ordered queue"
-      sectionHeading="Orders awaiting delivery"
-      description="Upload a fulfillment photo to move an order to Delivered. Use the status dropdown to change state manually."
-      emptyMessage="No ordered orders."
-    />
-  );
-}

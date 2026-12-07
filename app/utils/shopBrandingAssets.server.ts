@@ -91,8 +91,8 @@ export function buildShopBrandingUrls(args: {
 
   return {
     logoUrl: settings.logoDataUrl ? urlFor("logo") : null,
-    backgroundLogoUrl: settings.backgroundLogoDataUrl
-      ? urlFor("background")
-      : null,
+    /* The background watermark is retired (not part of the Glass Steel look); the setting was
+       removed from Settings. The stored image is left in the database, unused. */
+    backgroundLogoUrl: null,
   };
 }

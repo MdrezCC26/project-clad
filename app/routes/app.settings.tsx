@@ -1,23 +1,17 @@
-import { useEffect, useMemo, useState } from "react";
+import { useState } from "react";
 import type { ActionFunctionArgs, LoaderFunctionArgs } from "react-router";
-import { Form, useActionData, useLoaderData } from "react-router";
+import {
+  Form,
+  useActionData,
+  useLoaderData,
+  useSearchParams,
+} from "react-router";
+import { ToolScope } from "../components/AdminToolStyles";
 import { authenticate, sessionStorage } from "../shopify.server";
 import prisma from "../db.server";
 import { hashPassword } from "../utils/passwords.server";
-import {
-  findCustomerIdByEmail,
-  getCustomersByIds,
-  listCustomers,
-} from "../utils/adminCustomers.server";
 import { extractNumericCustomerIdsFromText } from "../utils/customerTags.server";
-import { getAdminVariantInfo } from "../utils/adminVariants.server";
-import { getCsvForProjectIds } from "../utils/exportProjectsCsv.server";
 import { listMediaImages } from "../utils/adminMedia.server";
-import {
-  getSmtpConfigStatus,
-  isEmailConfigured,
-  sendEmail,
-} from "../utils/email.server";
 import {
   DEFAULT_EMAIL_NOTIFICATION_PREFS,
   EMAIL_NOTIFICATION_KINDS,
@@ -32,11 +26,6 @@ import {
   STOREFRONT_APP_NAV_JSON_PLACEHOLDER,
 } from "../utils/storefrontAppNav";
 import {
-  assignNextJobOrderNumberForShop,
-  setManualJobOrderNumberForShop,
-} from "../utils/jobOrderNumber.server";
-import { notifyMissionControlRemove } from "../utils/missionControl.server";
-import {
   DEFAULT_SHOP_DELIVERY_FEE,
   parseDeliveryFeeFromForm,
 } from "../utils/shopDeliveryFee";
@@ -46,67 +35,9 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
   const settings = await prisma.shopSettings.findUnique({
     where: { shop: session.shop },
   });
-  const projects = await prisma.project.findMany({
-    where: { shop: session.shop },
-    include: {
-      members: true,
-      jobs: { include: { items: true } },
-    },
-    orderBy: { createdAt: "desc" },
-  });
-  const memberIds = projects.flatMap((project) => [
-    project.ownerCustomerId,
-    ...project.members.map((member) => member.customerId),
-  ]);
-  let customerInfo: Record<
-    string,
-    { email: string | null; firstName: string | null; lastName: string | null }
-  > = {};
-  let memberLookupError: string | null = null;
-  try {
-    customerInfo = await getCustomersByIds(session.shop, memberIds);
-  } catch (error) {
-    memberLookupError =
-      error instanceof Error ? error.message : "Member lookup failed.";
-  }
-  const variantIds = projects.flatMap((project) =>
-    project.jobs.flatMap((job) => job.items.map((item) => item.variantId)),
-  );
-  let variantInfo: Record<
-    string,
-    { title: string; productTitle: string }
-  > = {};
-  let variantLookupError: string | null = null;
-  try {
-    variantInfo = await getAdminVariantInfo(session.shop, variantIds, session);
-  } catch (error) {
-    variantLookupError =
-      error instanceof Error ? error.message : "Product lookup failed.";
-  }
-
-  let customers: Array<{
-    id: string;
-    email: string | null;
-    firstName: string | null;
-    lastName: string | null;
-  }> = [];
-  let customerListError: string | null = null;
-  try {
-    customers = await listCustomers(session.shop);
-  } catch (error) {
-    customerListError =
-      error instanceof Error ? error.message : "Customer lookup failed.";
-  }
-
   const sessions = await sessionStorage.findSessionsByShop(session.shop);
   const offlineSession = sessions.find((stored) => !stored.isOnline);
 
-  const smtpStatus = getSmtpConfigStatus();
-  const defaultNavButtons = [
-    { label: "Projects", url: "/apps/project-clad/projects" },
-    { label: "Store", url: "/collections/main-products" },
-    { label: "Cart", url: "/cart" },
-  ];
   let mediaImages: Array<{ id: string; url: string; alt: string | null }> = [];
   let mediaError: string | null = null;
   try {
@@ -115,21 +46,6 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
     mediaError =
       err instanceof Error ? err.message : "Could not load media library.";
   }
-
-  const navButtons = [
-    {
-      label: settings?.navButton1Label || defaultNavButtons[0].label,
-      url: settings?.navButton1Url || defaultNavButtons[0].url,
-    },
-    {
-      label: settings?.navButton2Label || defaultNavButtons[1].label,
-      url: settings?.navButton2Url || defaultNavButtons[1].url,
-    },
-    {
-      label: settings?.navButton3Label || defaultNavButtons[2].label,
-      url: settings?.navButton3Url || defaultNavButtons[2].url,
-    },
-  ];
 
   const emailNotificationSettings = parseEmailNotificationSettingsJson(
     settings?.emailNotificationPrefsJson,
@@ -144,59 +60,9 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
     financeMutedEmails,
     hasPricingPassword: Boolean(settings?.pricingPasswordHash),
     hasLogo: Boolean(settings?.logoDataUrl),
-    hasBackgroundLogo: Boolean(settings?.backgroundLogoDataUrl),
     mediaImages,
     mediaError,
-    navButtons,
     storefrontNavLinksJson: settings?.storefrontNavLinksJson ?? "",
-    emailConfigured: isEmailConfigured(),
-    smtpStatus,
-    shop: session.shop,
-    projects: projects.map((project) => ({
-      id: project.id,
-      name: project.name,
-      poNumber: project.poNumber,
-      companyName: project.companyName,
-      ownerCustomerId: project.ownerCustomerId,
-      jobs: project.jobs.map((job) => ({
-        id: job.id,
-        name: job.name,
-        orderNumber: job.orderNumber ?? null,
-        isLocked: job.isLocked,
-        items: job.items.map((item) => {
-          const info = variantInfo[item.variantId];
-          const displayName = info
-            ? info.title && info.title !== "Default Title"
-              ? `${info.productTitle} — ${info.title}`
-              : info.productTitle
-            : `Variant ${item.variantId}`;
-          return {
-            id: item.id,
-            variantId: item.variantId,
-            quantity: item.quantity,
-            displayName,
-          };
-        }),
-      })),
-      members: [
-        {
-          customerId: project.ownerCustomerId,
-          role: "owner" as const,
-          email: customerInfo[project.ownerCustomerId]?.email || null,
-          firstName: customerInfo[project.ownerCustomerId]?.firstName || null,
-          lastName: customerInfo[project.ownerCustomerId]?.lastName || null,
-        },
-        ...project.members
-          .filter((member) => member.customerId !== project.ownerCustomerId)
-          .map((member) => ({
-            customerId: member.customerId,
-            role: member.role,
-            email: customerInfo[member.customerId]?.email || null,
-            firstName: customerInfo[member.customerId]?.firstName || null,
-            lastName: customerInfo[member.customerId]?.lastName || null,
-          })),
-      ],
-    })),
     grantedScopes: offlineSession?.scope || "",
     appAdminCustomerIds: settings?.appAdminCustomerIds ?? "",
     globalStaffEmails: settings?.globalStaffEmails ?? "",
@@ -204,10 +70,6 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
       settings?.deliveryFeeAmount != null
         ? Number(settings.deliveryFeeAmount)
         : DEFAULT_SHOP_DELIVERY_FEE,
-    memberLookupError,
-    variantLookupError,
-    customers,
-    customerListError,
   };
 };
 
@@ -233,7 +95,12 @@ export const action = async ({ request }: ActionFunctionArgs) => {
         throw new Error(`Failed to fetch image: ${res.status}`);
       }
       const contentType = res.headers.get("content-type") || "image/png";
-      const allowedTypes = ["image/png", "image/jpeg", "image/gif", "image/webp"];
+      const allowedTypes = [
+        "image/png",
+        "image/jpeg",
+        "image/gif",
+        "image/webp",
+      ];
       const mime = contentType.split(";")[0].trim().toLowerCase();
       if (!mime.startsWith("image/")) {
         return { logoError: "Selected file is not an image." };
@@ -263,14 +130,23 @@ export const action = async ({ request }: ActionFunctionArgs) => {
       const file = formData.get("logo");
       const isFile = file instanceof File;
       if (!isFile || file.size === 0) {
-        return { logoError: "Please select an image file (PNG, JPEG, GIF, or WebP)." };
+        return {
+          logoError: "Please select an image file (PNG, JPEG, GIF, or WebP).",
+        };
       }
       if (file.size > 2 * 1024 * 1024) {
         return { logoError: "Image must be under 2 MB." };
       }
-      const allowedTypes = ["image/png", "image/jpeg", "image/gif", "image/webp"];
+      const allowedTypes = [
+        "image/png",
+        "image/jpeg",
+        "image/gif",
+        "image/webp",
+      ];
       if (!allowedTypes.includes(file.type)) {
-        return { logoError: "Please select an image file (PNG, JPEG, GIF, or WebP)." };
+        return {
+          logoError: "Please select an image file (PNG, JPEG, GIF, or WebP).",
+        };
       }
       const bytes = await file.arrayBuffer();
       const base64 = Buffer.from(bytes).toString("base64");
@@ -297,110 +173,6 @@ export const action = async ({ request }: ActionFunctionArgs) => {
     return { ok: true, logoRemoved: true };
   }
 
-  if (intent === "save-bg-logo-from-media") {
-    const mediaUrl = String(formData.get("bgLogoMediaUrl") || "").trim();
-    if (!mediaUrl) {
-      return { bgLogoError: "Please select an image from the media library." };
-    }
-    try {
-      const res = await fetch(mediaUrl);
-      if (!res.ok) throw new Error(`Failed to fetch image: ${res.status}`);
-      const contentType = res.headers.get("content-type") || "image/png";
-      const mime = contentType.split(";")[0].trim().toLowerCase();
-      const allowedTypes = ["image/png", "image/jpeg", "image/gif", "image/webp"];
-      if (!mime.startsWith("image/")) {
-        return { bgLogoError: "Selected file is not an image." };
-      }
-      const safeMime = allowedTypes.includes(mime) ? mime : "image/png";
-      const arrayBuffer = await res.arrayBuffer();
-      const base64 = Buffer.from(arrayBuffer).toString("base64");
-      if (base64.length > 700000) {
-        return { bgLogoError: "Image is too large. Max 500 KB recommended." };
-      }
-      const dataUrl = `data:${safeMime};base64,${base64}`;
-      await prisma.shopSettings.upsert({
-        where: { shop: session.shop },
-        update: { backgroundLogoDataUrl: dataUrl },
-        create: { shop: session.shop, backgroundLogoDataUrl: dataUrl },
-      });
-      return { ok: true, bgLogoSaved: true };
-    } catch (err) {
-      console.error("Background logo from media error:", err);
-      const msg = err instanceof Error ? err.message : "Unknown error";
-      return { bgLogoError: `Failed to use image: ${msg}` };
-    }
-  }
-
-  if (intent === "save-bg-logo") {
-    try {
-      const file = formData.get("bgLogo");
-      const isFile = file instanceof File;
-      if (!isFile || file.size === 0) {
-        return { bgLogoError: "Please select an image file (PNG, JPEG, GIF, or WebP)." };
-      }
-      if (file.size > 500 * 1024) {
-        return { bgLogoError: "Image must be under 500 KB." };
-      }
-      const allowedTypes = ["image/png", "image/jpeg", "image/gif", "image/webp"];
-      if (!allowedTypes.includes(file.type)) {
-        return { bgLogoError: "Please select an image file (PNG, JPEG, GIF, or WebP)." };
-      }
-      const bytes = await file.arrayBuffer();
-      const base64 = Buffer.from(bytes).toString("base64");
-      const dataUrl = `data:${file.type};base64,${base64}`;
-      await prisma.shopSettings.upsert({
-        where: { shop: session.shop },
-        update: { backgroundLogoDataUrl: dataUrl },
-        create: { shop: session.shop, backgroundLogoDataUrl: dataUrl },
-      });
-      return { ok: true, bgLogoSaved: true };
-    } catch (err) {
-      console.error("Background logo upload error:", err);
-      const msg = err instanceof Error ? err.message : "Unknown error";
-      return { bgLogoError: `Upload failed: ${msg}. Please try again.` };
-    }
-  }
-
-  if (intent === "remove-bg-logo") {
-    await prisma.shopSettings.upsert({
-      where: { shop: session.shop },
-      update: { backgroundLogoDataUrl: null },
-      create: { shop: session.shop },
-    });
-    return { ok: true, bgLogoRemoved: true };
-  }
-
-  if (intent === "save-nav-buttons") {
-    const navButton1Label = String(formData.get("navButton1Label") || "").trim();
-    const navButton1Url = String(formData.get("navButton1Url") || "").trim();
-    const navButton2Label = String(formData.get("navButton2Label") || "").trim();
-    const navButton2Url = String(formData.get("navButton2Url") || "").trim();
-    const navButton3Label = String(formData.get("navButton3Label") || "").trim();
-    const navButton3Url = String(formData.get("navButton3Url") || "").trim();
-
-    await prisma.shopSettings.upsert({
-      where: { shop: session.shop },
-      update: {
-        navButton1Label: navButton1Label || null,
-        navButton1Url: navButton1Url || null,
-        navButton2Label: navButton2Label || null,
-        navButton2Url: navButton2Url || null,
-        navButton3Label: navButton3Label || null,
-        navButton3Url: navButton3Url || null,
-      },
-      create: {
-        shop: session.shop,
-        navButton1Label: navButton1Label || null,
-        navButton1Url: navButton1Url || null,
-        navButton2Label: navButton2Label || null,
-        navButton2Url: navButton2Url || null,
-        navButton3Label: navButton3Label || null,
-        navButton3Url: navButton3Url || null,
-      },
-    });
-    return { ok: true, navButtonsSaved: true };
-  }
-
   if (intent === "save-storefront-nav-json") {
     const raw = String(formData.get("storefrontNavLinksJson") || "").trim();
     if (raw) {
@@ -420,227 +192,10 @@ export const action = async ({ request }: ActionFunctionArgs) => {
     return { ok: true, storefrontNavSaved: true };
   }
 
-  if (intent === "assign-next-order-number") {
-    const jobId = String(formData.get("jobId") || "").trim();
-    if (!jobId) {
-      return { orderNumberError: "Select a project and order." };
-    }
-    const result = await assignNextJobOrderNumberForShop(session.shop, jobId);
-    if (!result.ok) {
-      return { orderNumberError: result.error };
-    }
-    return {
-      ok: true,
-      orderNumberSuccess: `Assigned order number #${result.orderNumber}.`,
-    };
-  }
-
-  if (intent === "set-order-number-manual") {
-    const jobId = String(formData.get("jobId") || "").trim();
-    const raw = String(formData.get("manualOrderNumber") || "").trim();
-    if (!jobId) {
-      return { orderNumberError: "Select a project and order." };
-    }
-    const n = parseInt(raw, 10);
-    if (!Number.isFinite(n)) {
-      return { orderNumberError: "Enter a valid order number (whole number)." };
-    }
-    const result = await setManualJobOrderNumberForShop(
-      session.shop,
-      jobId,
-      n,
-    );
-    if (!result.ok) {
-      return { orderNumberError: result.error };
-    }
-    return {
-      ok: true,
-      orderNumberSuccess: `Saved order number #${result.orderNumber}.`,
-    };
-  }
-
-  if (intent === "update-project") {
-    const projectId = String(formData.get("projectId") || "").trim();
-    const name = String(formData.get("name") || "").trim();
-    const poNumber = String(formData.get("poNumber") || "").trim();
-    const companyName = String(formData.get("companyName") || "").trim();
-
-    if (!projectId || !name) {
-      return Response.json(
-        { projectError: "Project name is required." },
-        { status: 400 },
-      );
-    }
-
-    await prisma.project.update({
-      where: { id: projectId, shop: session.shop },
-      data: {
-        name,
-        poNumber: poNumber || null,
-        companyName: companyName || null,
-      },
-    });
-
-    return { ok: true, projectUpdated: true };
-  }
-
-  if (intent === "delete-job-admin") {
-    const projectId = String(formData.get("projectId") || "").trim();
-    const jobId = String(formData.get("jobId") || "").trim();
-    if (!projectId || !jobId) {
-      return Response.json({ projectError: "Order is required." }, { status: 400 });
-    }
-    const job = await prisma.job.findFirst({
-      where: { id: jobId, projectId },
-      include: { orderLink: true },
-    });
-    if (!job) {
-      return Response.json({ projectError: "Order not found." }, { status: 404 });
-    }
-    const isLocked = job.isLocked || Boolean(job.orderLink);
-    if (isLocked) {
-      return Response.json({ projectError: "Order is locked." }, { status: 403 });
-    }
-    await prisma.job.delete({ where: { id: jobId } });
-    notifyMissionControlRemove(jobId, session.shop);
-    return { ok: true, projectUpdated: true };
-  }
-
-  if (intent === "delete-item-admin") {
-    const projectId = String(formData.get("projectId") || "").trim();
-    const itemId = String(formData.get("itemId") || "").trim();
-    if (!projectId || !itemId) {
-      return Response.json({ projectError: "Item is required." }, { status: 400 });
-    }
-    const item = await prisma.jobItem.findFirst({
-      where: { id: itemId },
-      include: { job: { include: { orderLink: true } } },
-    });
-    if (!item || item.job.projectId !== projectId) {
-      return Response.json({ projectError: "Item not found." }, { status: 404 });
-    }
-    const isLocked = item.job.isLocked || Boolean(item.job.orderLink);
-    if (isLocked) {
-      return Response.json({ projectError: "Order is locked." }, { status: 403 });
-    }
-    await prisma.jobItem.delete({ where: { id: itemId } });
-    return { ok: true, projectUpdated: true };
-  }
-
-  if (intent === "remove-member") {
-    const projectId = String(formData.get("projectId") || "").trim();
-    const memberCustomerId = String(formData.get("memberCustomerId") || "").trim();
-
-    if (!projectId || !memberCustomerId) {
-      return Response.json(
-        { memberError: "Member and project are required." },
-        { status: 400 },
-      );
-    }
-
-    const project = await prisma.project.findFirst({
-      where: { id: projectId, shop: session.shop },
-    });
-
-    if (!project) {
-      return Response.json(
-        { memberError: "Project not found." },
-        { status: 404 },
-      );
-    }
-
-    if (memberCustomerId === project.ownerCustomerId) {
-      return Response.json(
-        { memberError: "Cannot remove the project owner." },
-        { status: 400 },
-      );
-    }
-
-    await prisma.projectMember.deleteMany({
-      where: { projectId, customerId: memberCustomerId },
-    });
-
-    return { ok: true, memberRemoved: true };
-  }
-
-  if (intent === "add-member") {
-    const projectId = String(formData.get("projectId") || "").trim();
-    const email = String(formData.get("email") || "").trim();
-    const role = String(formData.get("role") || "view");
-
-    if (!projectId) {
-      return Response.json(
-        { memberError: "Project is required." },
-        { status: 400 },
-      );
-    }
-    if (!email) {
-      return Response.json(
-        { memberError: "Email is required." },
-        { status: 400 },
-      );
-    }
-
-    const project = await prisma.project.findFirst({
-      where: { id: projectId, shop: session.shop },
-    });
-
-    if (!project) {
-      return Response.json(
-        { memberError: "Project not found." },
-        { status: 404 },
-      );
-    }
-
-    let memberCustomerId: string | null = null;
-    try {
-      memberCustomerId = await findCustomerIdByEmail(session.shop, email);
-    } catch (error) {
-      return Response.json(
-        {
-          memberError:
-            error instanceof Error
-              ? error.message
-              : "Customer lookup failed.",
-        },
-        { status: 400 },
-      );
-    }
-
-    if (!memberCustomerId) {
-      return Response.json(
-        { memberError: "No customer found with that email." },
-        { status: 404 },
-      );
-    }
-
-    if (memberCustomerId === project.ownerCustomerId) {
-      return Response.json(
-        { memberError: "This customer already owns the project." },
-        { status: 400 },
-      );
-    }
-
-    await prisma.projectMember.upsert({
-      where: {
-        projectId_customerId: {
-          projectId,
-          customerId: memberCustomerId,
-        },
-      },
-      update: { role: role === "edit" ? "edit" : "view" },
-      create: {
-        projectId,
-        customerId: memberCustomerId,
-        role: role === "edit" ? "edit" : "view",
-      },
-    });
-
-    return { ok: true, memberAdded: true };
-  }
-
   if (intent === "save-email-notification-prefs") {
-    const prefs: EmailNotificationPrefs = { ...DEFAULT_EMAIL_NOTIFICATION_PREFS };
+    const prefs: EmailNotificationPrefs = {
+      ...DEFAULT_EMAIL_NOTIFICATION_PREFS,
+    };
     for (const k of EMAIL_NOTIFICATION_KINDS) {
       prefs[k] = formData.get(`notify_${k}`) === "on";
     }
@@ -673,7 +228,8 @@ export const action = async ({ request }: ActionFunctionArgs) => {
   }
 
   if (intent === "save-delivery-fee") {
-    const { deliveryFeeToDecimal } = await import("../utils/shopDeliveryFee.server");
+    const { deliveryFeeToDecimal } =
+      await import("../utils/shopDeliveryFee.server");
     const parsed = parseDeliveryFeeFromForm(
       String(formData.get("deliveryFeeAmount") || ""),
     );
@@ -709,45 +265,6 @@ export const action = async ({ request }: ActionFunctionArgs) => {
     return { ok: true, appAdminIdsSaved: true };
   }
 
-  if (intent === "email-csv") {
-    const projectId = String(formData.get("projectId") || "").trim();
-    const toEmail = String(formData.get("toEmail") || "").trim();
-
-    if (!projectId) {
-      return { emailError: "Select a project first." };
-    }
-    if (!toEmail) {
-      return { emailError: "Recipient email is required." };
-    }
-    if (!isEmailConfigured()) {
-      return {
-        emailError:
-          "SMTP not configured. Set SMTP_USER and SMTP_PASSWORD in .env.",
-      };
-    }
-
-    try {
-      const csv = await getCsvForProjectIds(session.shop, [projectId]);
-      await sendEmail({
-        to: toEmail,
-        subject: "Project export",
-        text: "Project export CSV is attached.",
-        attachments: [
-          {
-            filename: "projectclad-projects.csv",
-            content: csv,
-          },
-        ],
-      });
-      return { ok: true, emailSent: true };
-    } catch (error) {
-      return {
-        emailError:
-          error instanceof Error ? error.message : "Failed to send email.",
-      };
-    }
-  }
-
   if (intent === "clear" || !password) {
     await prisma.shopSettings.upsert({
       where: { shop: session.shop },
@@ -773,51 +290,294 @@ export const action = async ({ request }: ActionFunctionArgs) => {
   return { ok: true, cleared: false };
 };
 
-const EMAIL_NOTIFICATION_LABELS: Record<
-  keyof EmailNotificationPrefs,
-  { title: string; hint?: string }
-> = {
-  cartSave: {
-    title: "Cart saved",
-    hint: "When order lines are saved to the project (owner / notify list).",
-  },
-  projectStatus: {
-    title: "Project status updates",
-    hint: "Reorder, edit order, delivery settings, move/copy, etc. Off by default — enable here if you want them.",
-  },
-  orderPlacedCustomer: {
-    title: "Order placed — customer",
-    hint: "Thank-you to the project customer (owner when staff places Order now on their behalf).",
-  },
-  orderPlacedShop: {
-    title: "Order placed — shop",
-    hint: "Operations copy (PROJECTCLAD_SHOP_ORDER_NOTIFY_EMAIL).",
-  },
-  fulfillmentOwner: {
-    title: "Delivered — customer",
-    hint: "Project owner (and the member who placed the order, when they are not staff). After fulfillment photo.",
-  },
-  fulfillmentFinance: {
-    title: "Delivered — finance",
-    hint: "Invoice-oriented copy (PROJECTCLAD_FINANCE_EMAIL) with order totals.",
-  },
-  approvalRequest: {
-    title: "Submit for review",
-    hint: "Email to approvers when someone requests review.",
-  },
-  approvalApproved: {
-    title: "Order approved",
-    hint: "Email to project members when a submission is approved.",
-  },
-  approvalRejected: {
-    title: "Order rejected",
-    hint: "Email to project members when a submission is rejected.",
-  },
-  projectDeleteBackup: {
-    title: "Project deleted — backup CSV",
-    hint: "Automatic export when a project is deleted from the storefront.",
-  },
+type NotificationGroup = {
+  heading: string;
+  items: Array<{
+    key: keyof EmailNotificationPrefs;
+    title: string;
+    hint: string;
+  }>;
 };
+
+/* Grouped by when the email goes out. Every kind in EMAIL_NOTIFICATION_KINDS must appear once. */
+const EMAIL_NOTIFICATION_GROUPS: NotificationGroup[] = [
+  {
+    heading: "Orders",
+    items: [
+      {
+        key: "cartSave",
+        title: "Cart saved to a project",
+        hint: "To the project owner and notify list when parts are saved from the cart.",
+      },
+      {
+        key: "orderPlacedCustomer",
+        title: "Order placed: customer",
+        hint: "Thank-you email to the customer (the owner when staff places the order for them).",
+      },
+      {
+        key: "orderPlacedShop",
+        title: "Order placed: shop copy",
+        hint: "Operations copy, sent to PROJECTCLAD_SHOP_ORDER_NOTIFY_EMAIL.",
+      },
+    ],
+  },
+  {
+    heading: "Deliveries",
+    items: [
+      {
+        key: "fulfillmentOwner",
+        title: "Delivered: customer",
+        hint: "To the owner (and the person who placed the order, if not staff) after the delivery photo.",
+      },
+      {
+        key: "fulfillmentFinance",
+        title: "Delivered: finance",
+        hint: "Invoice copy with order totals, to the finance recipients below.",
+      },
+    ],
+  },
+  {
+    heading: "Approvals",
+    items: [
+      {
+        key: "approvalRequest",
+        title: "Submitted for review",
+        hint: "To approvers when someone asks for a review.",
+      },
+      {
+        key: "approvalApproved",
+        title: "Order approved",
+        hint: "To project members.",
+      },
+      {
+        key: "approvalRejected",
+        title: "Order rejected",
+        hint: "To project members.",
+      },
+    ],
+  },
+  {
+    heading: "Other",
+    items: [
+      {
+        key: "projectStatus",
+        title: "Project status updates",
+        hint: "Reorder, edit order, delivery settings, move/copy. High volume, so off by default.",
+      },
+      {
+        key: "projectDeleteBackup",
+        title: "Project deleted: backup CSV",
+        hint: "Automatic export when a customer deletes a project.",
+      },
+    ],
+  },
+];
+
+const TABS = [
+  { id: "general", label: "General" },
+  { id: "emails", label: "Emails" },
+  { id: "storefront", label: "Storefront" },
+  { id: "access", label: "Access" },
+] as const;
+type TabId = (typeof TABS)[number]["id"];
+
+type ActionData = Record<string, unknown> | undefined;
+
+function Notice({
+  ok,
+  error,
+}: {
+  ok?: string | false | null;
+  error?: string | false | null;
+}) {
+  if (error) return <s-banner tone="critical">{error}</s-banner>;
+  if (ok) return <s-banner tone="success">{ok}</s-banner>;
+  return null;
+}
+
+type MediaImage = { id: string; url: string; alt: string | null };
+
+function MediaPicker({
+  title,
+  images,
+  intent,
+  field,
+  onClose,
+}: {
+  title: string;
+  images: MediaImage[];
+  intent: string;
+  field: string;
+  onClose: () => void;
+}) {
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      style={{
+        position: "fixed",
+        inset: 0,
+        background: "rgba(0,0,0,0.5)",
+        zIndex: 1000,
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        padding: "1rem",
+      }}
+    >
+      <div
+        style={{
+          width: "min(980px, 100%)",
+          maxHeight: "85vh",
+          overflow: "auto",
+          background: "#fff",
+          borderRadius: 12,
+          padding: 16,
+          display: "grid",
+          gap: 12,
+        }}
+      >
+        <div
+          style={{
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "center",
+          }}
+        >
+          <strong>{title}</strong>
+          <button type="button" onClick={onClose}>
+            Close
+          </button>
+        </div>
+        <Form method="post" onSubmit={onClose}>
+          <input type="hidden" name="intent" value={intent} />
+          <div
+            style={{
+              display: "grid",
+              gridTemplateColumns: "repeat(auto-fill, minmax(110px, 1fr))",
+              gap: 8,
+            }}
+          >
+            {images.map((img) => (
+              <button
+                key={img.id}
+                type="submit"
+                name={field}
+                value={img.url}
+                title="Use this image"
+                style={{
+                  height: "auto",
+                  padding: 0,
+                  overflow: "hidden",
+                  background: "transparent",
+                }}
+              >
+                <img
+                  src={img.url}
+                  alt={img.alt || "Media"}
+                  style={{
+                    width: "100%",
+                    height: 110,
+                    objectFit: "cover",
+                    display: "block",
+                  }}
+                />
+              </button>
+            ))}
+          </div>
+        </Form>
+      </div>
+    </div>
+  );
+}
+
+/** Storefront logo / background logo: upload, pick from Files, or remove. */
+function LogoSetting(props: {
+  heading: string;
+  description: string;
+  isSet: boolean;
+  setLabel: string;
+  maxLabel: string;
+  uploadIntent: string;
+  fileField: string;
+  mediaIntent: string;
+  mediaField: string;
+  removeIntent: string;
+  mediaImages: MediaImage[];
+  mediaError: string | null;
+  ok: string | null;
+  error: string | null;
+}) {
+  const [picking, setPicking] = useState(false);
+  return (
+    <s-section heading={props.heading}>
+      <s-stack direction="block" gap="base">
+        <Notice ok={props.ok} error={props.error} />
+        <s-paragraph>{props.description}</s-paragraph>
+        <div className="pc-at-row" style={{ alignItems: "center" }}>
+          <s-badge tone={props.isSet ? "success" : "neutral"}>
+            {props.isSet ? props.setLabel : "Not set"}
+          </s-badge>
+          {props.isSet ? (
+            <Form
+              method="post"
+              onSubmit={(e) => {
+                if (
+                  !window.confirm(`Remove the ${props.heading.toLowerCase()}?`)
+                )
+                  e.preventDefault();
+              }}
+            >
+              <input type="hidden" name="intent" value={props.removeIntent} />
+              <button type="submit" className="pc-at-danger pc-at-small">
+                Remove
+              </button>
+            </Form>
+          ) : null}
+        </div>
+        <div className="pc-at-row" style={{ alignItems: "center" }}>
+          {props.mediaImages.length > 0 ? (
+            <button type="button" onClick={() => setPicking(true)}>
+              Choose from Files
+            </button>
+          ) : null}
+          <Form
+            method="post"
+            encType="multipart/form-data"
+            className="pc-at-row"
+            style={{ alignItems: "center" }}
+          >
+            <input type="hidden" name="intent" value={props.uploadIntent} />
+            <input
+              name={props.fileField}
+              type="file"
+              accept="image/png,image/jpeg,image/gif,image/webp"
+              required
+            />
+            <button type="submit" className="pc-at-primary">
+              Upload
+            </button>
+          </Form>
+        </div>
+        <span className="pc-at-muted">
+          {props.maxLabel}. PNG, JPEG, GIF or WebP.
+          {props.mediaError
+            ? ` Files library unavailable: ${props.mediaError}`
+            : ""}
+        </span>
+        {picking && props.mediaImages.length > 0 ? (
+          <MediaPicker
+            title={`Choose the ${props.heading.toLowerCase()}`}
+            images={props.mediaImages}
+            intent={props.mediaIntent}
+            field={props.mediaField}
+            onClose={() => setPicking(false)}
+          />
+        ) : null}
+      </s-stack>
+    </s-section>
+  );
+}
 
 export default function Settings() {
   const {
@@ -826,1134 +586,422 @@ export default function Settings() {
     financeMutedEmails,
     hasPricingPassword,
     hasLogo,
-    hasBackgroundLogo,
     mediaImages,
     mediaError,
-    navButtons,
     storefrontNavLinksJson,
-    emailConfigured,
-    smtpStatus,
-    projects,
-    shop,
     grantedScopes,
     appAdminCustomerIds,
     globalStaffEmails,
     deliveryFeeAmount,
-    memberLookupError,
-    variantLookupError,
-    customers,
-    customerListError,
   } = useLoaderData<typeof loader>();
-  const actionData = useActionData<typeof action>();
-  const memberError =
-    actionData && typeof actionData === "object" && "memberError" in actionData
-      ? (actionData.memberError as string)
-      : null;
-  const memberAdded =
-    actionData && typeof actionData === "object" && "memberAdded" in actionData
-      ? Boolean(actionData.memberAdded)
-      : false;
-  const memberRemoved =
-    actionData && typeof actionData === "object" && "memberRemoved" in actionData
-      ? Boolean(actionData.memberRemoved)
-      : false;
-  const projectUpdated =
-    actionData && typeof actionData === "object" && "projectUpdated" in actionData
-      ? Boolean(actionData.projectUpdated)
-      : false;
-  const appAdminIdsSaved =
-    actionData && typeof actionData === "object" && "appAdminIdsSaved" in actionData
-      ? Boolean(actionData.appAdminIdsSaved)
-      : false;
-  const deliveryFeeSaved =
-    actionData && typeof actionData === "object" && "deliveryFeeSaved" in actionData
-      ? Boolean(actionData.deliveryFeeSaved)
-      : false;
-  const deliveryFeeError =
-    actionData && typeof actionData === "object" && "deliveryFeeError" in actionData
-      ? String(actionData.deliveryFeeError)
-      : null;
-  const projectError =
-    actionData && typeof actionData === "object" && "projectError" in actionData
-      ? (actionData.projectError as string)
-      : null;
-  const emailSent =
-    actionData && typeof actionData === "object" && "emailSent" in actionData
-      ? Boolean(actionData.emailSent)
-      : false;
-  const emailError =
-    actionData && typeof actionData === "object" && "emailError" in actionData
-      ? (actionData.emailError as string)
-      : null;
-  const sessionsCleared =
-    actionData && typeof actionData === "object" && "sessionsCleared" in actionData
-      ? Boolean(actionData.sessionsCleared)
-      : false;
-  const emailNotificationPrefsSaved =
-    actionData &&
-    typeof actionData === "object" &&
-    "emailNotificationPrefsSaved" in actionData
-      ? Boolean(actionData.emailNotificationPrefsSaved)
-      : false;
-  const orderNumberError =
-    actionData && typeof actionData === "object" && "orderNumberError" in actionData
-      ? (actionData.orderNumberError as string)
-      : null;
-  const orderNumberSuccess =
-    actionData && typeof actionData === "object" && "orderNumberSuccess" in actionData
-      ? (actionData.orderNumberSuccess as string)
-      : null;
-  const [downloadError, setDownloadError] = useState<string | null>(null);
-  const [downloading, setDownloading] = useState(false);
-  const [showLogoMediaPicker, setShowLogoMediaPicker] = useState(false);
-  const [showBgLogoMediaPicker, setShowBgLogoMediaPicker] = useState(false);
-  const [orderNumberProjectId, setOrderNumberProjectId] = useState(
-    projects[0]?.id || "",
-  );
-  const orderNumberJobs = useMemo(() => {
-    const p = projects.find((x) => x.id === orderNumberProjectId);
-    return p?.jobs ?? [];
-  }, [projects, orderNumberProjectId]);
-  const [orderNumberJobId, setOrderNumberJobId] = useState(
-    orderNumberJobs[0]?.id || "",
-  );
-  const selectedOrderJob = useMemo(
-    () => orderNumberJobs.find((j) => j.id === orderNumberJobId),
-    [orderNumberJobs, orderNumberJobId],
-  );
-  useEffect(() => {
-    if (orderNumberJobId && orderNumberJobs.some((j) => j.id === orderNumberJobId)) {
-      return;
-    }
-    setOrderNumberJobId(orderNumberJobs[0]?.id || "");
-  }, [orderNumberProjectId, orderNumberJobs, orderNumberJobId]);
-  const [selectedCustomerId, setSelectedCustomerId] = useState(
-    customers[0]?.id || "",
-  );
-  const customerProjects = useMemo(() => {
-    if (!selectedCustomerId) return [];
-    return projects.filter(
-      (project) =>
-        project.ownerCustomerId === selectedCustomerId ||
-        project.members.some((member) => member.customerId === selectedCustomerId),
-    );
-  }, [projects, selectedCustomerId]);
-  const [selectedProjectId, setSelectedProjectId] = useState(
-    customerProjects[0]?.id || "",
-  );
-  const selectedProjectIds = useMemo(
-    () => new Set(customerProjects.map((project) => project.id)),
-    [customerProjects],
-  );
-  useEffect(() => {
-    if (selectedProjectId && !selectedProjectIds.has(selectedProjectId)) {
-      setSelectedProjectId(customerProjects[0]?.id || "");
-    }
-    if (!selectedProjectId && customerProjects.length) {
-      setSelectedProjectId(customerProjects[0]?.id || "");
-    }
-  }, [customerProjects, selectedProjectId, selectedProjectIds]);
-  const selectedProject = useMemo(
-    () => customerProjects.find((project) => project.id === selectedProjectId),
-    [customerProjects, selectedProjectId],
-  );
+  const ad = useActionData<typeof action>() as ActionData;
+  const has = (key: string) => Boolean(ad && key in ad && ad[key]);
+  const text = (key: string) =>
+    ad && typeof ad[key] === "string" ? (ad[key] as string) : null;
 
-  const handleDownloadCsv = async () => {
-    if (!shop || downloading) return;
-    if (!selectedProjectId) {
-      setDownloadError("Select a project first.");
-      return;
-    }
-    setDownloading(true);
-    setDownloadError(null);
-    try {
-      const response = await fetch(
-        `/app/export-projects?shop=${encodeURIComponent(shop)}&projectId=${encodeURIComponent(
-          selectedProjectId,
-        )}`,
-      );
-      if (!response.ok) {
-        throw new Error("Unable to download CSV.");
-      }
-      const blob = await response.blob();
-      const url = window.URL.createObjectURL(blob);
-      const link = document.createElement("a");
-      link.href = url;
-      link.download = "projectclad-projects.csv";
-      document.body.appendChild(link);
-      link.click();
-      link.remove();
-      window.URL.revokeObjectURL(url);
-    } catch (error) {
-      setDownloadError(
-        error instanceof Error ? error.message : "Unable to download CSV.",
-      );
-    } finally {
-      setDownloading(false);
-    }
-  };
+  const [searchParams] = useSearchParams();
+  const rawTab = searchParams.get("tab");
+  const tab: TabId = TABS.some((t) => t.id === rawTab)
+    ? (rawTab as TabId)
+    : "general";
 
   return (
-    <s-page heading="ProjectClad settings">
-      <s-section heading="App access scopes">
-        <s-paragraph>
-          Granted scopes: {grantedScopes || "No offline session yet."}
-        </s-paragraph>
-        <Form method="post">
-          <button type="submit" name="intent" value="reset-sessions">
-            Reset app sessions
-          </button>
-        </Form>
-        {sessionsCleared && (
-          <s-paragraph>
-            Sessions cleared. Reopen the app to reauthorize.
-          </s-paragraph>
-        )}
+    <s-page heading="Settings">
+      <s-section>
+        <s-stack direction="inline" gap="small-200">
+          {TABS.map((t) => (
+            <s-button
+              key={t.id}
+              variant={t.id === tab ? "primary" : "secondary"}
+              href={`/app/settings?tab=${t.id}`}
+            >
+              {t.label}
+            </s-button>
+          ))}
+        </s-stack>
       </s-section>
-      <s-section heading="Storefront staff (all projects)">
-        <s-paragraph>
-          Staff can see every saved project and get full edit access in the storefront
-          app. Add emails (matched to the signed-in customer’s email from the app
-          proxy) and/or numeric customer IDs. You can paste full Admin customer URLs
-          for IDs; numbers are extracted on save. If both lists are empty, customer
-          tags <code>admin</code> or <code>staff</code> are checked (Admin API).
-        </s-paragraph>
-        <Form method="post">
-          <input type="hidden" name="intent" value="save-app-admin-ids" />
-          <s-paragraph>Staff emails (one per line or comma-separated)</s-paragraph>
-          <textarea
-            name="globalStaffEmails"
-            rows={3}
-            style={{ width: "100%", maxWidth: 480, fontFamily: "monospace" }}
-            defaultValue={globalStaffEmails}
-            placeholder="e.g. ops@example.com"
-          />
-          <div style={{ marginTop: 12 }}>
-            <s-paragraph>Staff customer IDs</s-paragraph>
-          </div>
-          <textarea
-            name="appAdminCustomerIds"
-            rows={2}
-            style={{ width: "100%", maxWidth: 480, fontFamily: "monospace" }}
-            defaultValue={appAdminCustomerIds}
-            placeholder="e.g. 7012345678901, 7123456789012"
-          />
-          <div style={{ marginTop: 8 }}>
-            <button type="submit">Save storefront staff</button>
-          </div>
-        </Form>
-        {appAdminIdsSaved && (
-          <s-paragraph>Storefront staff settings saved.</s-paragraph>
-        )}
-      </s-section>
-      <s-section heading="Delivery fee">
-        <s-paragraph>
-          Flat fee charged for each <strong>delivery phase</strong> on the storefront
-          (CAD). Pickup phases are $0. Default is ${DEFAULT_SHOP_DELIVERY_FEE.toFixed(2)}{" "}
-          when unset.
-        </s-paragraph>
-        <Form method="post">
-          <input type="hidden" name="intent" value="save-delivery-fee" />
-          <label>
-            Delivery fee per phase ($)
-            <input
-              type="number"
-              name="deliveryFeeAmount"
-              min={0}
-              step={0.01}
-              defaultValue={deliveryFeeAmount.toFixed(2)}
-              style={{ display: "block", marginTop: 6, maxWidth: 160 }}
-            />
-          </label>
-          <div style={{ marginTop: 8 }}>
-            <button type="submit">Save delivery fee</button>
-          </div>
-        </Form>
-        {deliveryFeeSaved && (
-          <s-paragraph>Delivery fee saved.</s-paragraph>
-        )}
-        {deliveryFeeError && (
-          <s-paragraph>{deliveryFeeError}</s-paragraph>
-        )}
-      </s-section>
-      <s-section heading="Automated email notifications">
-        <s-paragraph>
-          Turn off categories you do not want sent via SMTP. Unchecked means that
-          email is skipped; the storefront action still completes (for example,
-          submit for review works without mail when that toggle is off). Most
-          categories default to on; <strong>Project status updates</strong> defaults
-          to off (high volume). Manual “Email CSV” in Projects below is not affected.
-        </s-paragraph>
-        <Form method="post">
-          <input
-            type="hidden"
-            name="intent"
-            value="save-email-notification-prefs"
-          />
-          <s-stack direction="block" gap="base">
-            {EMAIL_NOTIFICATION_KINDS.map((key) => {
-              const { title, hint } = EMAIL_NOTIFICATION_LABELS[key];
-              return (
-                <label
-                  key={key}
-                  style={{
-                    display: "flex",
-                    gap: "0.5rem",
-                    alignItems: "flex-start",
-                    maxWidth: 640,
-                  }}
-                >
+
+      <ToolScope>
+        {tab === "general" ? (
+          <>
+            <s-section heading="Delivery fee">
+              <s-stack direction="block" gap="base">
+                <Notice
+                  ok={has("deliveryFeeSaved") && "Delivery fee saved."}
+                  error={text("deliveryFeeError")}
+                />
+                <s-paragraph>
+                  Flat fee (CAD) for each delivery on the storefront. Pickups
+                  are free. If it&apos;s never been set, $
+                  {DEFAULT_SHOP_DELIVERY_FEE.toFixed(2)} is used. A different
+                  fee can still be set on a single order.
+                </s-paragraph>
+                <Form method="post" className="pc-at-row">
                   <input
-                    type="checkbox"
-                    name={`notify_${key}`}
-                    defaultChecked={emailNotificationPrefs[key]}
-                    style={{ marginTop: 4 }}
+                    type="hidden"
+                    name="intent"
+                    value="save-delivery-fee"
                   />
-                  <span>
-                    <strong>{title}</strong>
-                    {hint ? (
-                      <>
-                        {" "}
-                        <span style={{ color: "var(--p-color-text-secondary)" }}>
-                          — {hint}
-                        </span>
-                      </>
-                    ) : null}
-                  </span>
-                </label>
-              );
-            })}
-            <div style={{ marginTop: 8, maxWidth: 640 }}>
-              <s-paragraph>
-                <strong>Finance recipients</strong> — uncheck to mute that
-                address for delivered finance mail. List comes from{" "}
-                <code>PROJECTCLAD_FINANCE_EMAIL</code> (restart the app after
-                changing the env). Category toggle above must stay on for any
-                finance mail to send.
-              </s-paragraph>
-              {financeRecipients.length === 0 ? (
-                <s-paragraph>No finance recipients configured.</s-paragraph>
-              ) : (
-                <s-stack direction="block" gap="base">
-                  {financeRecipients.map((email) => {
-                    const muted = financeMutedEmails.includes(
-                      email.trim().toLowerCase(),
-                    );
-                    return (
-                      <label
-                        key={email}
-                        style={{
-                          display: "flex",
-                          gap: "0.5rem",
-                          alignItems: "flex-start",
-                        }}
-                      >
-                        <input
-                          type="checkbox"
-                          name="finance_send"
-                          value={email}
-                          defaultChecked={!muted}
-                          style={{ marginTop: 4 }}
-                        />
-                        <span>
-                          <code>{email}</code>
-                          {muted ? (
-                            <span
-                              style={{
-                                color: "var(--p-color-text-secondary)",
-                                marginLeft: 6,
-                              }}
-                            >
-                              (currently muted)
-                            </span>
-                          ) : null}
-                        </span>
-                      </label>
-                    );
-                  })}
-                </s-stack>
-              )}
-            </div>
-            <button type="submit">Save notification settings</button>
-          </s-stack>
-        </Form>
-        {emailNotificationPrefsSaved && (
-          <s-paragraph>Notification settings saved.</s-paragraph>
-        )}
-      </s-section>
-      <s-section heading="Storefront logo">
-        <s-paragraph>
-          Upload a logo to display at the top center of Projects and Project
-          detail pages. Max 2 MB. PNG, JPEG, GIF, or WebP.
-        </s-paragraph>
-        <s-stack direction="block" gap="base">
-          {mediaError ? (
-            <s-paragraph>
-              Media library unavailable: {mediaError}. Ensure read_files scope is
-              granted and reinstall the app if needed.
-            </s-paragraph>
-          ) : (
-            mediaImages.length > 0 && (
-              <button type="button" onClick={() => setShowLogoMediaPicker(true)}>
-                Choose from media library
-              </button>
-            )
-          )}
-          {hasLogo && (
-            <div
-              style={{
-                padding: "1rem",
-                border: "1px solid var(--color-border)",
-                borderRadius: "8px",
-                textAlign: "center",
-              }}
-            >
-              <s-paragraph>Current logo (preview in storefront)</s-paragraph>
-              <Form method="post" style={{ marginTop: "0.5rem" }}>
-                <input type="hidden" name="intent" value="remove-logo" />
-                <button type="submit">Remove logo</button>
-              </Form>
-            </div>
-          )}
-          <Form
-            method="post"
-            encType="multipart/form-data"
-            style={{ display: "flex", flexDirection: "column", gap: "0.5rem" }}
-          >
-            <input type="hidden" name="intent" value="save-logo" />
-            <div
-              style={{
-                display: "flex",
-                gap: "0.5rem",
-                alignItems: "center",
-              }}
-            >
-              <label
-                htmlFor="logo-upload"
-                style={{
-                  padding: "0.5rem 1rem",
-                  border: "1px solid var(--color-border)",
-                  borderRadius: "6px",
-                  cursor: "pointer",
-                }}
-              >
-                Choose image
-              </label>
-              <input
-                id="logo-upload"
-                name="logo"
-                type="file"
-                accept="image/png,image/jpeg,image/gif,image/webp"
-                required
-              />
-              <button type="submit">Upload logo</button>
-            </div>
-            {actionData &&
-              typeof actionData === "object" &&
-              "logoError" in actionData && (
-                <s-paragraph>
-                  {actionData.logoError as string}
-                </s-paragraph>
-              )}
-          </Form>
-          {showLogoMediaPicker && mediaImages.length > 0 && (
-            <div
-              role="dialog"
-              aria-modal="true"
-              style={{
-                position: "fixed",
-                inset: 0,
-                background: "rgba(0,0,0,0.5)",
-                zIndex: 1000,
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "center",
-                padding: "1rem",
-              }}
-            >
-              <div
-                style={{
-                  width: "min(980px, 100%)",
-                  maxHeight: "85vh",
-                  overflow: "auto",
-                  background: "var(--p-color-bg-surface, #fff)",
-                  borderRadius: 12,
-                  border: "1px solid var(--p-color-border, #ddd)",
-                  padding: "1rem",
-                }}
-              >
-                <div
-                  style={{
-                    display: "flex",
-                    justifyContent: "space-between",
-                    alignItems: "center",
-                    marginBottom: "0.75rem",
-                  }}
-                >
-                  <strong>Select storefront logo</strong>
-                  <button type="button" onClick={() => setShowLogoMediaPicker(false)}>
-                    Close
+                  <label className="pc-at-field" style={{ flex: "0 0 180px" }}>
+                    <span>Fee per delivery ($)</span>
+                    <input
+                      className="pc-at-input"
+                      type="number"
+                      name="deliveryFeeAmount"
+                      min={0}
+                      step={0.01}
+                      required
+                      defaultValue={deliveryFeeAmount.toFixed(2)}
+                    />
+                  </label>
+                  <button type="submit" className="pc-at-primary">
+                    Save
                   </button>
-                </div>
-                <Form method="post">
-                  <input type="hidden" name="intent" value="save-logo-from-media" />
-                  <div
-                    style={{
-                      display: "grid",
-                      gridTemplateColumns: "repeat(auto-fill, minmax(96px, 1fr))",
-                      gap: "0.5rem",
-                    }}
-                  >
-                    {mediaImages.map((img) => (
-                      <button
-                        key={img.id}
-                        type="submit"
-                        name="logoMediaUrl"
-                        value={img.url}
-                        title="Use this image"
-                        style={{
-                          padding: 0,
-                          border: "1px solid var(--p-color-border, #ddd)",
-                          borderRadius: 8,
-                          cursor: "pointer",
-                          overflow: "hidden",
-                          background: "transparent",
-                        }}
-                      >
-                        <img
-                          src={img.url}
-                          alt={img.alt || "Media"}
-                          style={{
-                            width: "100%",
-                            height: 96,
-                            objectFit: "cover",
-                            display: "block",
-                          }}
-                        />
-                      </button>
-                    ))}
-                  </div>
                 </Form>
-              </div>
-            </div>
-          )}
-        </s-stack>
-      </s-section>
-      <s-section heading="Projects page background logo">
-        <s-paragraph>
-          Optional image shown as a faint watermark behind the Projects list (5%
-          opacity). Can be different from the header logo. Max 500 KB. PNG, JPEG,
-          GIF, or WebP.
-        </s-paragraph>
-        <s-stack direction="block" gap="base">
-          {mediaImages.length > 0 && (
-            <button type="button" onClick={() => setShowBgLogoMediaPicker(true)}>
-              Choose from media library
-            </button>
-          )}
-          {hasBackgroundLogo && (
-            <div
-              style={{
-                padding: "1rem",
-                border: "1px solid var(--color-border)",
-                borderRadius: "8px",
-                textAlign: "center",
-              }}
-            >
-              <s-paragraph>Background logo set</s-paragraph>
-              <Form method="post" style={{ marginTop: "0.5rem" }}>
-                <input type="hidden" name="intent" value="remove-bg-logo" />
-                <button type="submit">Remove background logo</button>
-              </Form>
-            </div>
-          )}
-          <Form
-            method="post"
-            encType="multipart/form-data"
-            style={{ display: "flex", flexDirection: "column", gap: "0.5rem" }}
-          >
-            <input type="hidden" name="intent" value="save-bg-logo" />
-            <div style={{ display: "flex", gap: "0.5rem", alignItems: "center" }}>
-              <label
-                htmlFor="bg-logo-upload"
-                style={{
-                  padding: "0.5rem 1rem",
-                  border: "1px solid var(--color-border)",
-                  borderRadius: "6px",
-                  cursor: "pointer",
-                }}
-              >
-                Choose image
-              </label>
-              <input
-                id="bg-logo-upload"
-                name="bgLogo"
-                type="file"
-                accept="image/png,image/jpeg,image/gif,image/webp"
-                required
-              />
-              <button type="submit">Upload background logo</button>
-            </div>
-            {actionData &&
-              typeof actionData === "object" &&
-              "bgLogoError" in actionData && (
-                <s-paragraph>{actionData.bgLogoError as string}</s-paragraph>
-              )}
-          </Form>
-          {showBgLogoMediaPicker && mediaImages.length > 0 && (
-            <div
-              role="dialog"
-              aria-modal="true"
-              style={{
-                position: "fixed",
-                inset: 0,
-                background: "rgba(0,0,0,0.5)",
-                zIndex: 1000,
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "center",
-                padding: "1rem",
-              }}
-            >
-              <div
-                style={{
-                  width: "min(980px, 100%)",
-                  maxHeight: "85vh",
-                  overflow: "auto",
-                  background: "var(--p-color-bg-surface, #fff)",
-                  borderRadius: 12,
-                  border: "1px solid var(--p-color-border, #ddd)",
-                  padding: "1rem",
-                }}
-              >
-                <div
-                  style={{
-                    display: "flex",
-                    justifyContent: "space-between",
-                    alignItems: "center",
-                    marginBottom: "0.75rem",
-                  }}
-                >
-                  <strong>Select background logo</strong>
-                  <button type="button" onClick={() => setShowBgLogoMediaPicker(false)}>
-                    Close
-                  </button>
-                </div>
-                <Form method="post">
-                  <input type="hidden" name="intent" value="save-bg-logo-from-media" />
-                  <div
-                    style={{
-                      display: "grid",
-                      gridTemplateColumns: "repeat(auto-fill, minmax(96px, 1fr))",
-                      gap: "0.5rem",
-                    }}
-                  >
-                    {mediaImages.map((img) => (
-                      <button
-                        key={img.id}
-                        type="submit"
-                        name="bgLogoMediaUrl"
-                        value={img.url}
-                        title="Use this image"
-                        style={{
-                          padding: 0,
-                          border: "1px solid var(--p-color-border, #ddd)",
-                          borderRadius: 8,
-                          cursor: "pointer",
-                          overflow: "hidden",
-                          background: "transparent",
-                        }}
-                      >
-                        <img
-                          src={img.url}
-                          alt={img.alt || "Media"}
-                          style={{
-                            width: "100%",
-                            height: 96,
-                            objectFit: "cover",
-                            display: "block",
-                          }}
-                        />
-                      </button>
-                    ))}
-                  </div>
-                </Form>
-              </div>
-            </div>
-          )}
-        </s-stack>
-      </s-section>
-      <s-section heading="Navigation buttons">
-        <s-paragraph>
-          These three slots feed the storefront-style menu on app pages when you
-          are not using the JSON override below: button 1 is typically Projects,
-          button 2 Shop, button 3 sets the cart icon URL. Leave a field blank to
-          use the default.
-        </s-paragraph>
-        <Form method="post">
-          <input type="hidden" name="intent" value="save-nav-buttons" />
-          <s-stack direction="block" gap="base">
-            {[1, 2, 3].map((i) => (
-              <div
-                key={i}
-                style={{
-                  display: "grid",
-                  gridTemplateColumns: "120px 1fr",
-                  gap: "0.5rem",
-                  alignItems: "center",
-                }}
-              >
-                <label htmlFor={`navButton${i}Label`}>
-                  Button {i} label
-                </label>
-                <input
-                  id={`navButton${i}Label`}
-                  name={`navButton${i}Label`}
-                  type="text"
-                  defaultValue={
-                    navButtons[i - 1]?.label
-                  }
-                  placeholder={
-                    i === 1
-                      ? "Projects"
-                      : i === 2
-                        ? "Store"
-                        : "Cart"
+              </s-stack>
+            </s-section>
+
+            <s-section heading="Pricing password">
+              <s-stack direction="block" gap="base">
+                <Notice
+                  ok={
+                    ad && "cleared" in ad
+                      ? ad.cleared
+                        ? "Pricing password removed. Prices are now visible without a password."
+                        : "Pricing password saved."
+                      : null
                   }
                 />
-                <label htmlFor={`navButton${i}Url`}>Button {i} URL</label>
-                <input
-                  id={`navButton${i}Url`}
-                  name={`navButton${i}Url`}
-                  type="text"
-                  defaultValue={navButtons[i - 1]?.url}
-                  placeholder={
-                    i === 1
-                      ? "/apps/project-clad/projects"
-                      : i === 2
-                        ? "/"
-                        : "/cart"
-                  }
-                />
-              </div>
-            ))}
-            <button type="submit">Save navigation buttons</button>
-          </s-stack>
-        </Form>
-      </s-section>
-      <s-section heading="Storefront menu on app pages (optional)">
-        <s-paragraph>
-          Paste a JSON array of links to match your theme header exactly. When
-          empty, the app shows Steel Products, My Projects (navigation button
-          1&apos;s URL) and Vedrex Aluminum Products (the product links go to the
-          home page). Search,
-          account,           and cart always use <code>/search</code>, <code>/account</code>, and
-          button 3 URL (or <code>/cart</code>).
-        </s-paragraph>
-        <Form method="post">
-          <input type="hidden" name="intent" value="save-storefront-nav-json" />
-          <s-stack direction="block" gap="base">
-            <label htmlFor="storefrontNavLinksJson" style={{ display: "grid", gap: "0.35rem" }}>
-              <span>
-                Menu JSON (array of objects with label and url; add{" "}
-                <code>{'"links": [{ "label": …, "url": … }]'}</code> to an item for a dropdown)
-              </span>
-              <textarea
-                id="storefrontNavLinksJson"
-                name="storefrontNavLinksJson"
-                rows={12}
-                defaultValue={storefrontNavLinksJson}
-                placeholder={STOREFRONT_APP_NAV_JSON_PLACEHOLDER}
-                style={{ fontFamily: "monospace", fontSize: "0.85rem" }}
-              />
-            </label>
-            <button type="submit">Save storefront menu JSON</button>
-            {actionData &&
-              typeof actionData === "object" &&
-              "storefrontNavJsonError" in actionData && (
-                <s-paragraph>{actionData.storefrontNavJsonError as string}</s-paragraph>
-              )}
-            {actionData &&
-              typeof actionData === "object" &&
-              "storefrontNavSaved" in actionData &&
-              (actionData.storefrontNavSaved as boolean) && (
-                <s-paragraph>Storefront menu saved.</s-paragraph>
-              )}
-          </s-stack>
-        </Form>
-      </s-section>
-      <s-section heading="Pricing visibility password">
-        <s-paragraph>
-          Customers must enter this password to reveal pricing in project views.
-        </s-paragraph>
-        <Form method="post">
-          <s-stack direction="block" gap="base">
-            <label style={{ display: "grid", gap: "0.25rem" }}>
-              <span>Pricing password</span>
-              <input
-                name="pricingPassword"
-                type="password"
-                placeholder={hasPricingPassword ? "••••••••" : "Set a password"}
-                autoComplete="new-password"
-              />
-            </label>
-            <button type="submit" name="intent" value="save">
-              Save password
-            </button>
-            {hasPricingPassword && (
-              <button type="submit" name="intent" value="clear">
-                Clear password
-              </button>
-            )}
-          </s-stack>
-        </Form>
-      </s-section>
-      <s-section heading="Order numbers">
-        <s-paragraph>
-          Assign the internal order number used on admin queues and the storefront.
-          Use <strong>Assign next number</strong> when an order is already &quot;Ordered&quot;
-          but has no number (e.g. status was set from admin). Use <strong>Set number</strong>
-          only to correct a value; it must be unique and at least 1100.
-        </s-paragraph>
-        {orderNumberError ? (
-          <s-paragraph>
-            <span style={{ color: "var(--p-color-text-critical, #c00)" }}>{orderNumberError}</span>
-          </s-paragraph>
-        ) : null}
-        {orderNumberSuccess ? (
-          <s-paragraph>{orderNumberSuccess}</s-paragraph>
-        ) : null}
-        {projects.length === 0 ? (
-          <s-paragraph>No projects yet — create a project on the storefront first.</s-paragraph>
-        ) : (
-          <s-stack direction="block" gap="base">
-            <label style={{ display: "grid", gap: "0.25rem", maxWidth: 480 }}>
-              <span>Project</span>
-              <select
-                value={orderNumberProjectId}
-                onChange={(e) => {
-                  setOrderNumberProjectId(e.target.value);
-                }}
-              >
-                {projects.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.name}
-                  </option>
-                ))}
-              </select>
-            </label>
-            {orderNumberJobs.length === 0 ? (
-              <s-paragraph>This project has no orders (jobs) yet.</s-paragraph>
-            ) : (
-              <>
-                <label style={{ display: "grid", gap: "0.25rem", maxWidth: 480 }}>
-                  <span>Order (job)</span>
-                  <select
-                    value={orderNumberJobId}
-                    onChange={(e) => setOrderNumberJobId(e.target.value)}
-                  >
-                    {orderNumberJobs.map((j) => (
-                      <option key={j.id} value={j.id}>
-                        {j.name}
-                        {j.orderNumber != null ? ` · #${j.orderNumber}` : " · (no number)"}
-                      </option>
-                    ))}
-                  </select>
-                </label>
                 <s-paragraph>
-                  Current number:{" "}
-                  {selectedOrderJob?.orderNumber != null ? (
-                    <strong>#{selectedOrderJob.orderNumber}</strong>
-                  ) : (
-                    <span style={{ opacity: 0.8 }}>None assigned</span>
-                  )}
+                  Customers enter this password to see prices on their projects.
                 </s-paragraph>
-                <s-stack direction="inline" gap="base" alignItems="end">
-                  <Form method="post">
-                    <input type="hidden" name="intent" value="assign-next-order-number" />
-                    <input type="hidden" name="jobId" value={orderNumberJobId} />
-                    <button
-                      type="submit"
-                      disabled={!orderNumberJobId}
-                      title="Uses the next value from the global sequence"
+                <div className="pc-at-row" style={{ alignItems: "center" }}>
+                  <s-badge tone={hasPricingPassword ? "success" : "neutral"}>
+                    {hasPricingPassword
+                      ? "Password set"
+                      : "No password: prices are visible"}
+                  </s-badge>
+                </div>
+                <div className="pc-at-row">
+                  <Form method="post" className="pc-at-row">
+                    <label
+                      className="pc-at-field"
+                      style={{ flex: "0 0 260px" }}
                     >
-                      Assign next number
-                    </button>
-                  </Form>
-                </s-stack>
-                <Form method="post">
-                  <s-stack direction="inline" gap="base" alignItems="end">
-                    <input type="hidden" name="intent" value="set-order-number-manual" />
-                    <input type="hidden" name="jobId" value={orderNumberJobId} />
-                    <label style={{ display: "grid", gap: "0.25rem" }}>
-                      <span>Set number (manual, ≥ 1100)</span>
+                      <span>
+                        {hasPricingPassword ? "New password" : "Password"}
+                      </span>
                       <input
-                        name="manualOrderNumber"
-                        type="number"
-                        min={1100}
-                        step={1}
-                        placeholder="e.g. 1150"
-                        style={{ width: 140 }}
-                        defaultValue={selectedOrderJob?.orderNumber ?? ""}
-                        key={selectedOrderJob?.id}
+                        className="pc-at-input"
+                        name="pricingPassword"
+                        type="password"
+                        required
+                        autoComplete="new-password"
                       />
                     </label>
-                    <button type="submit" disabled={!orderNumberJobId}>
-                      Save number
+                    <button
+                      type="submit"
+                      name="intent"
+                      value="save"
+                      className="pc-at-primary"
+                    >
+                      Save password
                     </button>
-                  </s-stack>
-                </Form>
-              </>
-            )}
-          </s-stack>
-        )}
-      </s-section>
-      <s-section heading="Projects">
-        <s-stack direction="block" gap="base">
-          <button type="button" onClick={handleDownloadCsv} disabled={downloading}>
-            {downloading ? "Downloading..." : "Download projects CSV"}
-          </button>
-          {downloadError && <s-paragraph>{downloadError}</s-paragraph>}
-          <s-stack direction="block" gap="base">
-            <s-paragraph>
-              {emailConfigured
-                ? "Email the selected project’s CSV to an address."
-                : "Set SMTP_USER, SMTP_PASSWORD, and SMTP_HOST in .env and restart the app to enable Email CSV."}
-            </s-paragraph>
-            {!emailConfigured && (
-              <s-paragraph>
-                SMTP in .env: USER {smtpStatus.SMTP_USER ? "✓" : "✗"} · PASSWORD{" "}
-                {smtpStatus.SMTP_PASSWORD ? "✓" : "✗"} · HOST{" "}
-                {smtpStatus.SMTP_HOST ? "✓" : "✗"} — fix missing and restart.
-                Add these lines to .env in the project root (same folder as package.json), one per line, no spaces around =: SMTP_USER=your@email.com · SMTP_PASSWORD=your_app_password · SMTP_HOST=smtp.office365.com
-              </s-paragraph>
-            )}
+                  </Form>
+                  {hasPricingPassword ? (
+                    <Form
+                      method="post"
+                      onSubmit={(e) => {
+                        if (
+                          !window.confirm(
+                            "Remove the pricing password? Prices will be visible to everyone.",
+                          )
+                        ) {
+                          e.preventDefault();
+                        }
+                      }}
+                    >
+                      <button
+                        type="submit"
+                        name="intent"
+                        value="clear"
+                        className="pc-at-danger"
+                      >
+                        Remove password
+                      </button>
+                    </Form>
+                  ) : null}
+                </div>
+              </s-stack>
+            </s-section>
+          </>
+        ) : null}
+
+        {tab === "emails" ? (
+          <s-section heading="Automatic emails">
             <Form method="post">
-              <input type="hidden" name="intent" value="email-csv" />
               <input
                 type="hidden"
-                name="projectId"
-                value={selectedProjectId || ""}
+                name="intent"
+                value="save-email-notification-prefs"
               />
-              <s-stack direction="inline" gap="base" alignItems="center">
-                <label style={{ display: "grid", gap: "0.25rem" }}>
-                  <span>Email CSV to</span>
-                  <input
-                    name="toEmail"
-                    type="email"
-                    placeholder="email@example.com"
-                    disabled={!emailConfigured}
-                  />
-                </label>
-                <button
-                  type="submit"
-                  disabled={!selectedProjectId || !emailConfigured}
-                  style={{ alignSelf: "end" }}
-                >
-                  Email CSV
-                </button>
+              <s-stack direction="block" gap="base">
+                <Notice
+                  ok={
+                    has("emailNotificationPrefsSaved") &&
+                    "Email settings saved."
+                  }
+                />
+                <s-paragraph>
+                  Untick an email to stop sending it. The action itself still
+                  happens (for example, a review can still be submitted).
+                  Emailing a project CSV from Orders → Projects isn&apos;t
+                  affected.
+                </s-paragraph>
+                {EMAIL_NOTIFICATION_GROUPS.map((group) => (
+                  <div key={group.heading} className="pc-at-card">
+                    <p className="pc-at-subhead" style={{ marginBottom: 10 }}>
+                      {group.heading}
+                    </p>
+                    <div className="pc-at-checks">
+                      {group.items.map((item) => (
+                        <label key={item.key} aria-label={item.title}>
+                          <input
+                            type="checkbox"
+                            name={`notify_${item.key}`}
+                            defaultChecked={emailNotificationPrefs[item.key]}
+                          />
+                          <span>
+                            <strong>{item.title}</strong>
+                            <small>{item.hint}</small>
+                          </span>
+                        </label>
+                      ))}
+                    </div>
+                    {group.heading === "Deliveries" ? (
+                      <div style={{ marginTop: 14, display: "grid", gap: 8 }}>
+                        <p className="pc-at-subhead">Finance recipients</p>
+                        <span className="pc-at-muted">
+                          Untick an address to stop sending it finance emails.
+                          The list comes from PROJECTCLAD_FINANCE_EMAIL on the
+                          server.
+                        </span>
+                        {financeRecipients.length === 0 ? (
+                          <span className="pc-at-muted">
+                            No finance recipients configured.
+                          </span>
+                        ) : (
+                          <div className="pc-at-checks">
+                            {financeRecipients.map((email) => {
+                              const muted = financeMutedEmails.includes(
+                                email.trim().toLowerCase(),
+                              );
+                              return (
+                                <label key={email}>
+                                  <input
+                                    type="checkbox"
+                                    name="finance_send"
+                                    value={email}
+                                    defaultChecked={!muted}
+                                  />
+                                  <span>
+                                    {email}
+                                    {muted ? (
+                                      <small>
+                                        Currently not receiving finance emails
+                                      </small>
+                                    ) : null}
+                                  </span>
+                                </label>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
+                    ) : null}
+                  </div>
+                ))}
+                <div>
+                  <button type="submit" className="pc-at-primary">
+                    Save email settings
+                  </button>
+                </div>
               </s-stack>
-              {emailSent && !emailError && (
-                <s-paragraph>CSV sent to recipient.</s-paragraph>
-              )}
-              {emailError && <s-paragraph>{emailError}</s-paragraph>}
             </Form>
-          </s-stack>
-          <label style={{ display: "grid", gap: "0.25rem" }}>
-            <span>User account e-mail</span>
-            <select
-              value={selectedCustomerId}
-              onChange={(event) => {
-                const nextId = event.target.value;
-                setSelectedCustomerId(nextId);
-                const nextProjects = projects.filter(
-                  (project) =>
-                    project.ownerCustomerId === nextId ||
-                    project.members.some(
-                      (member) => member.customerId === nextId,
-                    ),
-                );
-                setSelectedProjectId(nextProjects[0]?.id || "");
-              }}
-            >
-              <option value="">Select a customer</option>
-              {customers.map((customer) => (
-                <option key={customer.id} value={customer.id}>
-                  {customer.email || "No email"}
-                </option>
-              ))}
-            </select>
-          </label>
+          </s-section>
+        ) : null}
 
-          <label style={{ display: "grid", gap: "0.25rem" }}>
-            <span>Project</span>
-            <select
-              value={selectedProjectId}
-              onChange={(event) => setSelectedProjectId(event.target.value)}
-            >
-              <option value="">Select a project</option>
-              {customerProjects.map((project) => (
-                <option key={project.id} value={project.id}>
-                  {project.name}
-                </option>
-              ))}
-            </select>
-          </label>
+        {tab === "storefront" ? (
+          <>
+            <LogoSetting
+              heading="Header logo"
+              description="Shown at the top of the Projects and project pages."
+              isSet={hasLogo}
+              setLabel="Logo set"
+              maxLabel="Up to 2 MB"
+              uploadIntent="save-logo"
+              fileField="logo"
+              mediaIntent="save-logo-from-media"
+              mediaField="logoMediaUrl"
+              removeIntent="remove-logo"
+              mediaImages={mediaImages}
+              mediaError={mediaError}
+              ok={
+                has("logoSaved")
+                  ? "Header logo saved."
+                  : has("logoRemoved")
+                    ? "Header logo removed."
+                    : null
+              }
+              error={text("logoError")}
+            />
 
-          {selectedProject && (
-            <s-card padding="base" key={selectedProject.id}>
+            <s-section heading="Storefront menu">
               <Form method="post">
-                <input type="hidden" name="intent" value="update-project" />
-                <input type="hidden" name="projectId" value={selectedProject.id} />
+                <input
+                  type="hidden"
+                  name="intent"
+                  value="save-storefront-nav-json"
+                />
                 <s-stack direction="block" gap="base">
-                  <label style={{ display: "grid", gap: "0.25rem" }}>
-                    <span>PO Number</span>
-                    <input
-                      name="poNumber"
-                      type="text"
-                      defaultValue={selectedProject.poNumber || ""}
-                    />
-                  </label>
-                  <label style={{ display: "grid", gap: "0.25rem" }}>
-                    <span>Company name</span>
-                    <input
-                      name="companyName"
-                      type="text"
-                      defaultValue={selectedProject.companyName || ""}
-                    />
-                  </label>
-                  <button type="submit">Save project</button>
-                  {projectUpdated && !projectError && (
-                    <s-paragraph>Project updated.</s-paragraph>
-                  )}
-                  {projectError && <s-paragraph>{projectError}</s-paragraph>}
+                  <Notice
+                    ok={has("storefrontNavSaved") && "Menu saved."}
+                    error={text("storefrontNavJsonError")}
+                  />
+                  <s-paragraph>
+                    Optional. Paste a JSON list of links to match the theme
+                    header exactly; it replaces the default menu. Search,
+                    account and cart always stay. Leave empty to use the
+                    default.
+                  </s-paragraph>
+                  <details open={Boolean(storefrontNavLinksJson.trim())}>
+                    <summary style={{ cursor: "pointer", fontWeight: 600 }}>
+                      {storefrontNavLinksJson.trim()
+                        ? "Edit menu JSON"
+                        : "Show menu JSON"}
+                    </summary>
+                    <div style={{ display: "grid", gap: 8, marginTop: 10 }}>
+                      <span className="pc-at-muted">
+                        Each item has a label and url. Add{" "}
+                        <code>{'"links": [{ "label": …, "url": … }]'}</code> to
+                        an item for a dropdown.
+                      </span>
+                      <textarea
+                        className="pc-at-input pc-at-mono"
+                        name="storefrontNavLinksJson"
+                        rows={10}
+                        defaultValue={storefrontNavLinksJson}
+                        placeholder={STOREFRONT_APP_NAV_JSON_PLACEHOLDER}
+                      />
+                      <div>
+                        <button type="submit" className="pc-at-primary">
+                          Save menu
+                        </button>
+                      </div>
+                    </div>
+                  </details>
                 </s-stack>
               </Form>
+            </s-section>
+          </>
+        ) : null}
 
-              <s-stack direction="block" gap="base">
-                <s-paragraph>Orders and products</s-paragraph>
-                {variantLookupError && <s-paragraph>{variantLookupError}</s-paragraph>}
-                {selectedProject.jobs.length === 0 ? (
-                  <s-paragraph>No orders.</s-paragraph>
-                ) : (
-                  selectedProject.jobs.map((job) => (
-                    <s-card key={job.id} padding="base">
-                      <s-stack direction="block" gap="base">
-                        <s-paragraph>{job.name}</s-paragraph>
-                        <Form method="post">
-                          <input type="hidden" name="intent" value="delete-job-admin" />
-                          <input type="hidden" name="projectId" value={selectedProject.id} />
-                          <input type="hidden" name="jobId" value={job.id} />
-                          <button type="submit">Delete order</button>
-                        </Form>
-                        {job.items.length === 0 ? (
-                          <s-paragraph>No items.</s-paragraph>
-                        ) : (
-                          job.items.map((item) => (
-                            <s-stack
-                              key={item.id}
-                              direction="inline"
-                              gap="base"
-                              alignItems="center"
-                              justifyContent="space-between"
-                            >
-                              <s-paragraph>
-                                {item.displayName} • Quantity {item.quantity}
-                              </s-paragraph>
-                              <Form method="post">
-                                <input
-                                  type="hidden"
-                                  name="intent"
-                                  value="delete-item-admin"
-                                />
-                                <input
-                                  type="hidden"
-                                  name="projectId"
-                                  value={selectedProject.id}
-                                />
-                                <input type="hidden" name="itemId" value={item.id} />
-                                <button type="submit">Remove</button>
-                              </Form>
-                            </s-stack>
-                          ))
-                        )}
-                      </s-stack>
-                    </s-card>
-                  ))
-                )}
-              </s-stack>
+        {tab === "access" ? (
+          <>
+            <s-section heading="Storefront staff">
+              <Form method="post">
+                <input type="hidden" name="intent" value="save-app-admin-ids" />
+                <s-stack direction="block" gap="base">
+                  <Notice ok={has("appAdminIdsSaved") && "Staff saved."} />
+                  <s-paragraph>
+                    Staff see every project on the storefront and can edit all
+                    of them. Add their customer email or customer ID (you can
+                    paste the customer&apos;s admin link). If both lists are
+                    empty, customers tagged <code>admin</code> or{" "}
+                    <code>staff</code> count as staff.
+                  </s-paragraph>
+                  <div className="pc-at-row" style={{ alignItems: "stretch" }}>
+                    <label
+                      className="pc-at-field"
+                      style={{ flex: "1 1 280px" }}
+                    >
+                      <span>Staff emails (one per line)</span>
+                      <textarea
+                        className="pc-at-input pc-at-mono"
+                        name="globalStaffEmails"
+                        rows={4}
+                        defaultValue={globalStaffEmails}
+                        placeholder="ops@example.com"
+                      />
+                    </label>
+                    <label
+                      className="pc-at-field"
+                      style={{ flex: "1 1 280px" }}
+                    >
+                      <span>Staff customer IDs</span>
+                      <textarea
+                        className="pc-at-input pc-at-mono"
+                        name="appAdminCustomerIds"
+                        rows={4}
+                        defaultValue={appAdminCustomerIds}
+                        placeholder="7012345678901, 7123456789012"
+                      />
+                    </label>
+                  </div>
+                  <div>
+                    <button type="submit" className="pc-at-primary">
+                      Save staff
+                    </button>
+                  </div>
+                </s-stack>
+              </Form>
+            </s-section>
 
+            <s-section heading="App connection">
               <s-stack direction="block" gap="base">
-                <s-paragraph>Project members</s-paragraph>
-                {memberLookupError && <s-paragraph>{memberLookupError}</s-paragraph>}
-                {selectedProject.members.filter((member) => member.role !== "owner")
-                  .length === 0 ? (
-                  <s-paragraph>No members.</s-paragraph>
-                ) : (
-                  selectedProject.members
-                    .filter((member) => member.role !== "owner")
-                    .map((member) => {
-                      const name = [member.firstName, member.lastName]
-                        .filter(Boolean)
-                        .join(" ");
-                      return (
-                        <s-stack
-                          key={`${selectedProject.id}-${member.customerId}`}
-                          direction="inline"
-                          gap="base"
-                          alignItems="center"
-                          justifyContent="space-between"
-                        >
-                          <s-paragraph>
-                            {name || "—"} • {member.email || "—"} •{" "}
-                            {member.role === "edit" ? "Edit" : "View only"}
-                          </s-paragraph>
-                          <Form method="post">
-                            <input type="hidden" name="intent" value="remove-member" />
-                            <input type="hidden" name="projectId" value={selectedProject.id} />
-                            <input
-                              type="hidden"
-                              name="memberCustomerId"
-                              value={member.customerId}
-                            />
-                            <button type="submit">Remove</button>
-                          </Form>
-                        </s-stack>
-                      );
-                    })
-                )}
-                <Form method="post">
-                  <input type="hidden" name="intent" value="add-member" />
-                  <input type="hidden" name="projectId" value={selectedProject.id} />
-                  <s-stack direction="block" gap="base">
-                    <label style={{ display: "grid", gap: "0.25rem" }}>
-                      <span>Add member email</span>
-                      <input name="email" type="email" placeholder="email@example.com" />
-                    </label>
-                    <label style={{ display: "grid", gap: "0.25rem" }}>
-                      <span>Role</span>
-                      <select name="role" defaultValue="edit">
-                        <option value="edit">Edit</option>
-                        <option value="view">View only</option>
-                      </select>
-                    </label>
-                    <button type="submit">Add</button>
-                    {memberAdded && !memberError && (
-                      <s-paragraph>Member added.</s-paragraph>
-                    )}
-                    {memberRemoved && !memberError && (
-                      <s-paragraph>Member removed.</s-paragraph>
-                    )}
-                    {memberError && <s-paragraph>{memberError}</s-paragraph>}
-                  </s-stack>
+                <Notice
+                  ok={
+                    has("sessionsCleared") &&
+                    "Sessions cleared. Reopen the app to reconnect."
+                  }
+                />
+                <s-paragraph>
+                  Only needed when Shopify asks you to reauthorize, or customer
+                  details stop loading. Resetting signs the app out; reopen it
+                  to reconnect.
+                </s-paragraph>
+                <span className="pc-at-muted">
+                  Permissions:{" "}
+                  {grantedScopes
+                    ? grantedScopes.split(",").join(", ")
+                    : "not connected yet"}
+                </span>
+                <Form
+                  method="post"
+                  onSubmit={(e) => {
+                    if (
+                      !window.confirm(
+                        "Reset the app's sessions? You'll need to reopen the app.",
+                      )
+                    ) {
+                      e.preventDefault();
+                    }
+                  }}
+                >
+                  <button
+                    type="submit"
+                    name="intent"
+                    value="reset-sessions"
+                    className="pc-at-danger"
+                  >
+                    Reset app sessions
+                  </button>
                 </Form>
               </s-stack>
-            </s-card>
-          )}
-
-          {customerListError && <s-paragraph>{customerListError}</s-paragraph>}
-        </s-stack>
-      </s-section>
+            </s-section>
+          </>
+        ) : null}
+      </ToolScope>
     </s-page>
   );
 }
