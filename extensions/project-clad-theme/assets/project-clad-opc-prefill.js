@@ -532,6 +532,30 @@
     return chunks.join(" ");
   }
 
+  /**
+   * The box's visible label only ("L1", "Gauge"), never its placeholder or aria text: every
+   * L box's placeholder is "Length", so reading it made L1–L6 all take Length's 120.
+   */
+  function boxHeadingKey(el) {
+    const sources = [];
+    if (el.labels && el.labels.length) {
+      for (const label of el.labels) sources.push(ownText(label) || label.textContent || "");
+    }
+    const wrap = el.closest("label");
+    if (wrap) sources.push(ownText(wrap));
+    const prev = el.previousElementSibling;
+    if (prev && (prev.tagName === "LABEL" || prev.tagName === "SPAN")) {
+      sources.push(prev.textContent || "");
+    }
+    const parentLabel = el.parentElement && el.parentElement.querySelector("label");
+    if (parentLabel) sources.push(ownText(parentLabel) || parentLabel.textContent || "");
+    for (const text of sources) {
+      const key = headingKeyFromText(text);
+      if (key) return key;
+    }
+    return null;
+  }
+
   function setNativeValue(el, value) {
     const proto =
       el instanceof HTMLTextAreaElement
@@ -749,13 +773,11 @@
       }
       const nameKey = controlNameKey(el);
       const label = labelTextFor(el);
-      const heading = headingKeyFromText(
-        (el.labels && el.labels[0] ? ownText(el.labels[0]) : "") ||
-          (label.split(/\s{2,}|\n/)[0] || ""),
-      );
+      const heading = boxHeadingKey(el);
       // A box with a recognisable label (L5, Gauge…) only takes that label's value. field_N
       // numbering differs between calculators, so the field_N aliases can point at the wrong
-      // box (Inside Corner Edge's L5 got Length's 120 through field_10).
+      // box (Inside Corner Edge's L5 got Length's 120 through field_10). The heading comes
+      // from the label only: placeholders ("Length" on every L box) must not count.
       const wanted = heading
         ? valueForKey(fields, heading)
         : valueForKey(fields, nameKey) || valueForKey(fields, label);
