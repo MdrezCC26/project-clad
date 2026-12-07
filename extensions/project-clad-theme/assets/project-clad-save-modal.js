@@ -151,7 +151,9 @@
     const panel = pcMemberRolePanel(details);
     const list = pcMemberRoleList(details);
     if (!panel || !list) return;
-    const target = list.scrollHeight;
+    // offsetHeight, not scrollHeight: the list is capped (max-height + scroll), and scrollHeight is
+    // every option's height, so the panel grew past the list and left a blank band until it settled.
+    const target = list.offsetHeight;
     panel.style.overflow = "hidden";
     panel.style.transition =
       "height " + PC_ROLE_PANEL_MS / 1000 + "s " + PC_ROLE_PANEL_EASE;
@@ -180,7 +182,7 @@
       done();
       return;
     }
-    const h = list.scrollHeight;
+    const h = list.offsetHeight;
     panel.style.overflow = "hidden";
     panel.style.transition =
       "height " + PC_ROLE_PANEL_MS / 1000 + "s " + PC_ROLE_PANEL_EASE;

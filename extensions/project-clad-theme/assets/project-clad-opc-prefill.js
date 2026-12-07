@@ -310,6 +310,11 @@
     l4: ["field_7"],
     a1: ["field_6"],
     a2: ["field_8"],
+    // L5/L6/A3/A4 use the same keys on every calculator (Custom Parts JSON, 2026-12).
+    l5: ["field_11"],
+    l6: ["field_13"],
+    a3: ["field_12"],
+    a4: ["field_14"],
     gauge: ["field_4"],
     color: ["colour", "color_picker", "colour_picker", "field_9"],
     colour: ["color", "color_picker", "field_9"],
@@ -322,6 +327,10 @@
     field_7: ["l4"],
     field_6: ["a1"],
     field_8: ["a2"],
+    field_11: ["l5"],
+    field_13: ["l6"],
+    field_12: ["a3"],
+    field_14: ["a4"],
     field_4: ["gauge"],
     field_9: ["color", "colour", "color_picker"],
     field_10: ["length"],
@@ -744,10 +753,12 @@
         (el.labels && el.labels[0] ? ownText(el.labels[0]) : "") ||
           (label.split(/\s{2,}|\n/)[0] || ""),
       );
-      const wanted =
-        valueForKey(fields, nameKey) ||
-        (heading ? valueForKey(fields, heading) : null) ||
-        valueForKey(fields, label);
+      // A box with a recognisable label (L5, Gauge…) only takes that label's value. field_N
+      // numbering differs between calculators, so the field_N aliases can point at the wrong
+      // box (Inside Corner Edge's L5 got Length's 120 through field_10).
+      const wanted = heading
+        ? valueForKey(fields, heading)
+        : valueForKey(fields, nameKey) || valueForKey(fields, label);
       if (!wanted) continue;
       if (fillControl(el, heading || nameKey || label, wanted)) filled += 1;
     }

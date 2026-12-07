@@ -169,7 +169,18 @@
       var opts = document.querySelectorAll('[data-projectclad-delivery-options]');
       for (var i = 0; i < opts.length; i++) {
         if (opts[i].getAttribute('data-job-id') === jobId && opts[i] instanceof HTMLElement) {
-          opts[i].click();
+          /* Change is about where this order is delivered, so it opens on Plan with
+             "Delivery (this order)" selected, not the lifecycle-based default (staff otherwise
+             land on Fulfillment once ordered). Nothing is saved until Save. The overrides are
+             removed right after so the order's own Delivery button keeps its defaults. */
+          opts[i].setAttribute('data-delivery-open-tab', 'plan');
+          opts[i].setAttribute('data-delivery-open-mode', 'delivery');
+          try {
+            opts[i].click();
+          } finally {
+            opts[i].removeAttribute('data-delivery-open-tab');
+            opts[i].removeAttribute('data-delivery-open-mode');
+          }
           break;
         }
       }

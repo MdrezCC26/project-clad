@@ -123,7 +123,7 @@ async function orderMoneyForMissionControl(
   const resolved = resolveJobDelivery(job, projectCtx, shopDeliveryFee);
   let deliveryFee = 0;
   if (resolved.method === "delivery") {
-    deliveryFee = totalDeliveryFeesFromPhases(phaseViews, resolved, shopDeliveryFee);
+    deliveryFee = totalDeliveryFeesFromPhases(phaseViews, resolved);
   }
   const subtotalDollars = job.items.reduce(
     (s, item) => s + Number(item.priceSnapshot) * item.quantity,
@@ -370,7 +370,14 @@ async function buildIngestPayload(job: NonNullable<Awaited<ReturnType<typeof loa
       ? buildSignedFulfillmentPhotoUrl({ jobId: job.id, shop })
       : null;
 
-  const shipAddress = formatShipAddress(job.project);
+  /* Where this order actually ships: its own address when set, else the project's; none for pickup. */
+  const mcResolved = resolveJobDelivery(job, job.project);
+  const shipAddress =
+    mcResolved.method !== "delivery"
+      ? null
+      : mcResolved.usesJobAddress
+        ? formatShipAddress({ ...job, shipAddress2: null })
+        : formatShipAddress(job.project);
   const status = mapOrderStatus(job);
 
   const lines = job.items.map((item) => {

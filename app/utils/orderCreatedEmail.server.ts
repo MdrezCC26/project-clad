@@ -23,6 +23,8 @@ import {
 import { shopStringFilter } from "./projectAccess.server";
 import { resolveOrderLineImageUrl } from "./orderLineSpecs";
 import { orderTaxFromSubtotal } from "./orderDisplayTax";
+import { resolveJobDelivery, shipToLines as formatShipToLines } from "./jobDelivery";
+import { getShopDeliveryFee } from "./shopDeliveryFee.server";
 import { formatOrderDeliveryFootline } from "./preferredDeliveryFormat";
 import {
   buildVariantPresentation,
@@ -32,8 +34,6 @@ import {
   type VariantDisplayInfo,
 } from "./variantInfo.server";
 
-/** Matches storefront `PROJECT_DELIVERY_FEE` when an order is placed for delivery. */
-const ORDER_PLACED_DELIVERY_FEE = 15;
 
 const DEFAULT_SHOP_ORDER_NOTIFY_RAW =
   "mike@canadiancladding.ca,michaeldrezin@canadiancladding.ca";
@@ -432,32 +432,7 @@ function buildShopOrderLinesNoPricingBlock(
     .join("\n\n");
 }
 
-function shippingLinesForProject(project: {
-  shipAddress1: string | null;
-  shipCity: string | null;
-  shipProvince: string | null;
-  shipPostal: string | null;
-  shipCountry: string | null;
-}): string[] {
-  return [
-    project.shipAddress1,
-    [project.shipCity, project.shipProvince, project.shipPostal]
-      .filter(Boolean)
-      .join(", "),
-    project.shipCountry,
-  ]
-    .filter((l) => l && String(l).trim())
-    .map((l) => String(l).trim());
-}
-
-function shippingBlockForProject(project: {
-  shipAddress1: string | null;
-  shipCity: string | null;
-  shipProvince: string | null;
-  shipPostal: string | null;
-  shipCountry: string | null;
-}): string {
-  const lines = shippingLinesForProject(project);
+function shippingBlock(lines: string[]): string {
   return lines.length
     ? ["Ship to:", ...lines.map((l) => `  ${l}`)].join("\n")
     : "Ship to: (not on file)";
@@ -523,6 +498,7 @@ export async function sendOrderPlacedEmails(args: {
       shipProvince: true,
       shipPostal: true,
       shipCountry: true,
+      receiveMode: true,
       ownerCustomerId: true,
     },
   });
@@ -563,8 +539,18 @@ export async function sendOrderPlacedEmails(args: {
     freshItems,
     live,
   );
+  /* The order's own delivery settings (address, staff fee override) win over the project's. The
+     caller's method is what Order now just saved; the resolver supplies the address and fee. */
+  const resolvedDelivery = resolveJobDelivery(
+    { ...job, fulfillmentMethod: job.fulfillmentMethod ?? args.fulfillmentMethod },
+    project,
+    await getShopDeliveryFee(args.shop),
+  );
+  const deliveryShipLines = formatShipToLines(resolvedDelivery.ship);
   const deliveryFee =
-    args.fulfillmentMethod === "delivery" ? ORDER_PLACED_DELIVERY_FEE : 0;
+    args.fulfillmentMethod === "delivery" && resolvedDelivery.method === "delivery"
+      ? resolvedDelivery.fee
+      : 0;
   /** Match storefront order table: HST on subtotal + delivery. */
   const taxableBase = subtotal + deliveryFee;
   const tax = orderTaxFromSubtotal(taxableBase, { pricesIncludeTax: false });
@@ -572,7 +558,8 @@ export async function sendOrderPlacedEmails(args: {
 
   const projectUrl = `https://${args.shop}/apps/project-clad/project?id=${encodeURIComponent(args.projectId)}`;
   const projectOrderUrl = `${projectUrl}&job=${encodeURIComponent(args.jobId)}`;
-  const isDelivery = args.fulfillmentMethod === "delivery";
+  const isDelivery =
+    args.fulfillmentMethod === "delivery" && resolvedDelivery.method === "delivery";
 
   const headerLines = [
     `Company: ${(project.companyName ?? "").trim() || "—"}`,
@@ -583,7 +570,7 @@ export async function sendOrderPlacedEmails(args: {
   ];
 
   const addressBlock = isDelivery
-    ? [shippingBlockForProject(project), ``]
+    ? [shippingBlock(deliveryShipLines), ``]
     : [`Fulfillment: Store pickup`, ``];
 
   const placedAtInstant = new Date();
@@ -670,7 +657,7 @@ export async function sendOrderPlacedEmails(args: {
     `Fulfillment: ${isDelivery ? "Delivery" : "Pickup"}`,
     ``,
     ...requestedBlock,
-    ...(isDelivery ? [`${shippingBlockForProject(project)}`, ``] : []),
+    ...(isDelivery ? [`${shippingBlock(deliveryShipLines)}`, ``] : []),
     `Line items:`,
     ``,
     shopLines,
@@ -697,7 +684,7 @@ export async function sendOrderPlacedEmails(args: {
   const logoDataUrl = await getShopLogoDataUrlForEmail(args.shop);
   const hasLogo = Boolean(logoDataUrl?.trim());
   const companyName = (project.companyName ?? "").trim() || "—";
-  const shipToLines = shippingLinesForProject(project);
+  const shipToLines = deliveryShipLines;
   const htmlLineItems = freshItems.map((row) => {
     const props =
       row.customData && Array.isArray(row.customData)

@@ -41,6 +41,7 @@ import {
 import { resolveOrderLifecycleCustomerRecipients } from "./orderCustomerNotify.server";
 import { orderTaxFromSubtotal } from "./orderDisplayTax";
 import { getShopDeliveryFee } from "./shopDeliveryFee.server";
+import { resolveJobDelivery, shipToLines } from "./jobDelivery";
 import {
   computeDeliveredPercent,
   mapPhasesToViews,
@@ -51,9 +52,6 @@ function formatMoney(amount: number): string {
   return `$${amount.toFixed(2)}`;
 }
 
-/** Same flat fee as storefront `PROJECT_DELIVERY_FEE` / order-placed email. */
-const ORDER_DELIVERY_FEE = 15;
-
 /** All finance mailboxes from PROJECTCLAD_FINANCE_EMAIL, minus shop mutes. */
 async function financeDeliveryInvoiceRecipients(
   shop: string,
@@ -61,32 +59,7 @@ async function financeDeliveryInvoiceRecipients(
   return resolveFinanceDeliveryRecipients(shop);
 }
 
-function shippingLines(project: {
-  shipAddress1: string | null;
-  shipCity: string | null;
-  shipProvince: string | null;
-  shipPostal: string | null;
-  shipCountry: string | null;
-}): string[] {
-  return [
-    project.shipAddress1,
-    [project.shipCity, project.shipProvince, project.shipPostal]
-      .filter(Boolean)
-      .join(", "),
-    project.shipCountry,
-  ]
-    .filter((l) => l && String(l).trim())
-    .map((l) => String(l).trim());
-}
-
-function shippingBlock(project: {
-  shipAddress1: string | null;
-  shipCity: string | null;
-  shipProvince: string | null;
-  shipPostal: string | null;
-  shipCountry: string | null;
-}): string {
-  const lines = shippingLines(project);
+function shippingBlock(lines: string[]): string {
   return lines.length
     ? ["Ship to:", ...lines.map((l) => `  ${l}`)].join("\n")
     : "Ship to: (not on file)";
@@ -330,16 +303,13 @@ export async function sendFulfillmentPackageEmails(args: {
     ? computeDeliveredPercent(job.items, mapPhasesToViews(job.deliveryPhases))
     : null;
 
-  const isDelivery =
-    String(job.fulfillmentMethod || "").trim().toLowerCase() === "delivery";
+  /* The order's own delivery settings (address, pickup/delivery, staff fee override) win over
+     the project's — same resolver the order page uses, so the email matches what the customer saw. */
   const shopDeliveryFee = await getShopDeliveryFee(args.shop);
-  const deliveryFee = isDelivery
-    ? phase
-      ? Number(phase.deliveryFeeAmount ?? 0) > 0
-        ? Number(phase.deliveryFeeAmount)
-        : shopDeliveryFee
-      : ORDER_DELIVERY_FEE
-    : 0;
+  const resolvedDelivery = resolveJobDelivery(job, project, shopDeliveryFee);
+  const isDelivery = resolvedDelivery.method === "delivery";
+  const deliveryFee = isDelivery ? resolvedDelivery.fee : 0;
+  const deliveryShipLines = shipToLines(resolvedDelivery.ship);
   const deliveryLabel =
     phase && job.deliveryPhases.length > 1
       ? `Delivery (drop ${phase.sequence})`
@@ -420,7 +390,7 @@ export async function sendFulfillmentPackageEmails(args: {
     `Order: ${job.name}`,
     formatOrderNumberLine(job.orderNumber),
     ``,
-    isDelivery ? `${shippingBlock(project)}` : `Fulfillment: Store pickup`,
+    isDelivery ? `${shippingBlock(deliveryShipLines)}` : `Fulfillment: Store pickup`,
     ``,
     ...(showOrderProgress
       ? [`Order progress: ${orderDeliveredPercent}% delivered overall.`, ``]
@@ -450,7 +420,7 @@ export async function sendFulfillmentPackageEmails(args: {
     `Order: ${job.name}`,
     formatOrderNumberLine(job.orderNumber),
     ``,
-    isDelivery ? `${shippingBlock(project)}` : `Fulfillment: Store pickup`,
+    isDelivery ? `${shippingBlock(deliveryShipLines)}` : `Fulfillment: Store pickup`,
     ``,
     ...(showOrderProgress
       ? [`Order progress: ${orderDeliveredPercent}% delivered overall.`, ``]
@@ -490,7 +460,7 @@ export async function sendFulfillmentPackageEmails(args: {
     orderNumber: job.orderNumber,
     projectNumber: (project.poNumber ?? "").trim() || "—",
     poNumber: (job.purchaseOrderNumber ?? "").trim() || "—",
-    shipToLines: shippingLines(project),
+    shipToLines: deliveryShipLines,
     orderDeliveredPercent,
     showOrderProgress,
     projectOrderUrl,

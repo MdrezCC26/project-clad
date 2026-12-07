@@ -1544,8 +1544,9 @@ export default function Settings() {
       <s-section heading="Storefront menu on app pages (optional)">
         <s-paragraph>
           Paste a JSON array of links to match your theme header exactly. When
-          empty, the app shows Steel Products and Aluminum Products (both linking
-          to the home page) and Projects (navigation button 1&apos;s URL). Search,
+          empty, the app shows Steel Products, My Projects (navigation button
+          1&apos;s URL) and Vedrex Aluminum Products (the product links go to the
+          home page). Search,
           account,           and cart always use <code>/search</code>, <code>/account</code>, and
           button 3 URL (or <code>/cart</code>).
         </s-paragraph>

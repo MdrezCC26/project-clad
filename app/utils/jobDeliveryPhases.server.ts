@@ -33,8 +33,9 @@ export async function ensureJobDeliveryPhases(
   });
   if (existing.length > 0) return;
 
-  const feePerPhase =
-    resolved.method === "delivery" ? shopDeliveryFee : 0;
+  /* resolved.fee already carries the order's staff override (else the shop fee). */
+  const feePerPhase = resolved.method === "delivery" ? resolved.fee : 0;
+  void shopDeliveryFee;
 
   await prisma.$transaction(async (tx) => {
     const phase = await tx.jobDeliveryPhase.create({

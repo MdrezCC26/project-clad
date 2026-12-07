@@ -21,7 +21,6 @@
     var searchInput = controlsRoot.querySelector('[data-pc-search]');
     var summary = root && root.querySelector('.project-clad-projects-summary');
     var pager = root && root.querySelector('[data-pc-pager]');
-    var listTop = root && root.querySelector('.pc-plist');
     var ui = {
       status: 'all',
       view: 'all',
@@ -282,11 +281,9 @@
         if (!isFinite(next) || next === ui.page) return;
         ui.page = next;
         apply();
-        /* Bring the top of the list back into view if it scrolled off. */
-        if (listTop && listTop.getBoundingClientRect().top < 0) {
-          var reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-          listTop.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'start' });
-        }
+        /* A new page starts at the top of the page, like a normal page load. */
+        var reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        window.scrollTo({ top: 0, behavior: reduce ? 'auto' : 'smooth' });
         /* The pager re-rendered under the pointer; keep keyboard focus in it. */
         var focusTarget =
           pager.querySelector('[aria-current="page"]') ||

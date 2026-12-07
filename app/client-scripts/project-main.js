@@ -1865,6 +1865,12 @@
       ? parseFloat(orderDeliveryModal.getAttribute('data-delivery-fee') || '15')
       : 15;
     var fee = isFinite(feeAttr) ? feeAttr : 15;
+    /* Staff per-order cost (per delivery) replaces the shop fee when filled in; 0 = free. */
+    var overrideInput = orderDeliveryForm.querySelector('[data-projectclad-order-delivery-fee]');
+    if (overrideInput instanceof HTMLInputElement && overrideInput.value.trim() !== '') {
+      var overrideFee = parseFloat(overrideInput.value);
+      if (isFinite(overrideFee) && overrideFee >= 0) fee = Math.round(overrideFee * 100) / 100;
+    }
     var mode = pcReadOrderDeliveryMode();
     var projectCtx = pcProjectCtxFromDeliveryModal();
     if (mode === 'pickup') return { method: 'pickup', fee: 0, line: 'Store pickup · no delivery fee.' };
@@ -1875,6 +1881,7 @@
       var canCharge = jobOk || projectOk;
       return {
         method: 'delivery',
+        hasAddress: canCharge,
         fee: canCharge ? fee : 0,
         line: canCharge
           ? 'Delivery · $' + fee.toFixed(2) + ' fee on this order.'
@@ -2360,6 +2367,11 @@
     if (addrWrap instanceof HTMLElement) {
       addrWrap.hidden = mode !== 'delivery';
     }
+    /* Staff-only per-order delivery cost; pickup has no fee (the server clears it too). */
+    var feeWrap = orderDeliveryForm.querySelector('[data-projectclad-order-delivery-fee-wrap]');
+    if (feeWrap instanceof HTMLElement) {
+      feeWrap.hidden = mode === 'pickup';
+    }
     var batchPlanMode = pcReadDeliveryPlanMode();
     if (onlyBatchQtyUpdate && batchPlanMode === 'recurring') {
       deliveryPhasesState.batchByItem = pcReadBatchByItemFromForm();
@@ -2388,6 +2400,15 @@
     pcSyncScheduleWindowSelect(recurDateInput, recurWindowSelect);
   }
 
+  if (orderDeliveryForm instanceof HTMLFormElement) {
+    orderDeliveryForm.addEventListener('input', function (ev) {
+      var t = ev.target;
+      if (t instanceof HTMLElement && t.matches('[data-projectclad-order-delivery-fee]')) {
+        pcUpdateDeliveryPlanPreviewTexts(null);
+      }
+    });
+  }
+
   function pcOpenOrderDeliveryModal(btn) {
     if (!(orderDeliveryModal instanceof HTMLElement)) return;
     if (!(orderDeliveryForm instanceof HTMLFormElement)) return;
@@ -2396,6 +2417,19 @@
       jobIdInput.value = btn.getAttribute('data-job-id') || '';
     }
     var mode = btn.getAttribute('data-delivery-mode') || 'inherit';
+    /* An opener can preselect a mode (the order card's Change → "Delivery (this order)"). Only
+       when the plan is editable; a locked plan always shows what is saved. Nothing is stored
+       until Save. */
+    var openMode = btn.getAttribute('data-delivery-open-mode') || '';
+    var planEditableOnOpen =
+      btn.getAttribute('data-plan-locked') !== '1' &&
+      btn.getAttribute('data-can-edit-plan') === '1';
+    if (
+      planEditableOnOpen &&
+      (openMode === 'inherit' || openMode === 'pickup' || openMode === 'delivery')
+    ) {
+      mode = openMode;
+    }
     orderDeliveryForm.querySelectorAll('input[name="deliveryMode"]').forEach(function (inp) {
       if (!(inp instanceof HTMLInputElement)) return;
       inp.checked = inp.value === mode;
@@ -2411,6 +2445,7 @@
     setField('shipProvince', btn.getAttribute('data-ship-province'));
     setField('shipPostal', btn.getAttribute('data-ship-postal'));
     setField('shipCountry', btn.getAttribute('data-ship-country') || 'Canada');
+    setField('deliveryFeeOverride', btn.getAttribute('data-delivery-fee-override'));
     var jobIdOpen = btn.getAttribute('data-job-id') || '';
     var parsedPlan = pcParsePhasePlanFromJob(jobIdOpen);
     deliveryPhasesState.items = parsedPlan.items || [];
@@ -3031,7 +3066,8 @@
       if (deliveryMsg instanceof HTMLElement) deliveryMsg.textContent = '';
       var previewInfo = pcPreviewDeliveryFee();
       var modeSave = pcReadOrderDeliveryMode();
-      if (modeSave === 'delivery' && previewInfo.fee <= 0 && previewInfo.method === 'delivery') {
+      /* hasAddress, not fee > 0: a staff cost of $0 (free delivery) is a valid save. */
+      if (modeSave === 'delivery' && previewInfo.method === 'delivery' && !previewInfo.hasAddress) {
         if (deliveryMsg instanceof HTMLElement) {
           deliveryMsg.textContent =
             'Enter a complete delivery address, or choose store pickup.';

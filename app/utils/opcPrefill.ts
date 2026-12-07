@@ -38,6 +38,11 @@ const FIELD_ALIASES: Array<[string, string]> = [
   ["l4", "field_7"],
   ["a1", "field_6"],
   ["a2", "field_8"],
+  /* Added with the 6-leg calculators (Custom Parts JSON, 2026-12): same keys on every calculator. */
+  ["l5", "field_11"],
+  ["l6", "field_13"],
+  ["a3", "field_12"],
+  ["a4", "field_14"],
   ["gauge", "field_4"],
   ["color", "field_9"],
   ["colour", "color"],

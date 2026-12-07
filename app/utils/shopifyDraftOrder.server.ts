@@ -1,4 +1,6 @@
 import { Prisma } from "@prisma/client";
+import { resolveJobDelivery } from "./jobDelivery";
+import { getShopDeliveryFee } from "./shopDeliveryFee.server";
 import prisma from "../db.server";
 import { getOfflineAccessTokenForShop } from "./adminCustomers.server";
 import { decodePropertyValue } from "./htmlQuote";
@@ -289,8 +291,6 @@ function cleanAddress(input: DraftOrderAddressInput) {
 export async function createBackupDraftOrderForJob(args: {
   shop: string;
   jobId: string;
-  /** Project-clad delivery fee to add as a shipping line when `fulfillmentMethod === "delivery"`. */
-  deliveryFeeAmount?: number;
   /** Store currency code. Defaults to "CAD". */
   currencyCode?: string;
 }): Promise<
@@ -323,8 +323,16 @@ export async function createBackupDraftOrderForJob(args: {
     return { ok: false, error: `Project for job ${jobId} not found.` };
   }
 
-  const isDelivery = job.fulfillmentMethod === "delivery";
-  const deliveryFeeAmount = args.deliveryFeeAmount ?? 0;
+  /* Same resolver as the order page: the order's own address / pickup choice / staff fee
+     override win over the project defaults. */
+  const resolvedDelivery = resolveJobDelivery(
+    job,
+    project,
+    await getShopDeliveryFee(shop),
+  );
+  const isDelivery = resolvedDelivery.method === "delivery";
+  const deliveryFeeAmount = isDelivery ? resolvedDelivery.fee : 0;
+  const deliveryShip = resolvedDelivery.ship;
 
   const lineItems: DraftOrderLineItemInput[] = job.items.map((item) => {
     const capture = parseOrderLineCapture(item.orderLineCapture);
@@ -399,7 +407,7 @@ export async function createBackupDraftOrderForJob(args: {
       : []),
     {
       key: "projectCladFulfillmentMethod",
-      value: job.fulfillmentMethod ?? "unspecified",
+      value: resolvedDelivery.method,
     },
   ];
   if (job.siteContactName?.trim()) {
@@ -449,18 +457,15 @@ export async function createBackupDraftOrderForJob(args: {
       : undefined;
 
   const shippingAddress =
-    isDelivery &&
-    project.shipAddress1?.trim() &&
-    project.shipCity?.trim() &&
-    project.shipProvince?.trim() &&
-    project.shipPostal?.trim()
+    isDelivery && deliveryShip
       ? {
-          address1: project.shipAddress1,
-          address2: project.shipAddress2 ?? null,
-          city: project.shipCity,
-          province: project.shipProvince,
-          zip: project.shipPostal,
-          country: project.shipCountry || "Canada",
+          address1: deliveryShip.shipAddress1 ?? "",
+          /* address2 only exists on the project; send it only when shipping to the project. */
+          address2: resolvedDelivery.usesJobAddress ? null : project.shipAddress2 ?? null,
+          city: deliveryShip.shipCity ?? "",
+          province: deliveryShip.shipProvince ?? "",
+          zip: deliveryShip.shipPostal ?? "",
+          country: deliveryShip.shipCountry || "Canada",
           company: project.companyName ?? null,
           name: job.siteContactName ?? null,
           phone: job.siteContactPhone ?? null,
