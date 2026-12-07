@@ -1,5 +1,12 @@
 import { Prisma } from "@prisma/client";
 import prisma from "../db.server";
+import { resolveJobDelivery } from "./jobDelivery";
+import {
+  deliveryFeePerDrop,
+  mapPhasesToViews,
+  totalDeliveryFeesFromPhases,
+} from "./jobDeliveryPhases";
+import { getShopDeliveryFee } from "./shopDeliveryFee.server";
 import {
   parseOrderLineCapture,
   parseVariantSnapshot,
@@ -21,7 +28,6 @@ import {
  * subtotal + delivery, or 0 when line snapshots are tax-inclusive).
  */
 
-const PROJECT_DELIVERY_FEE = 75;
 
 const COLUMNS: ReadonlyArray<string> = [
   "Type",
@@ -65,6 +71,7 @@ export async function buildAcombaCsvForJob(args: {
       project: true,
       items: { orderBy: { sortOrder: "asc" } },
       orderLink: true,
+      deliveryPhases: { include: { lines: true }, orderBy: { sequence: "asc" } },
     },
   });
 
@@ -77,8 +84,24 @@ export async function buildAcombaCsvForJob(args: {
     return sum + price * item.quantity;
   }, 0);
 
-  const isDelivery = job.fulfillmentMethod === "delivery";
-  const deliveryFee = isDelivery ? PROJECT_DELIVERY_FEE : 0;
+  /* Same delivery rules as the order page: the order's own settings and staff fee override win
+     over the project's; one per-drop fee per confirmed delivery (at least one for a delivery). */
+  const resolvedDelivery = resolveJobDelivery(
+    job,
+    project,
+    await getShopDeliveryFee(args.shop),
+  );
+  const isDelivery = resolvedDelivery.method === "delivery";
+  const confirmedDropsFee = totalDeliveryFeesFromPhases(
+    mapPhasesToViews(job.deliveryPhases),
+    resolvedDelivery,
+  );
+  const deliveryFee = isDelivery
+    ? confirmedDropsFee > 0
+      ? confirmedDropsFee
+      : deliveryFeePerDrop(resolvedDelivery)
+    : 0;
+  const deliveryShip = resolvedDelivery.ship;
 
   /* If line snapshots are already tax-inclusive, display tax is $0 (so the
      merchant can re-derive it via line tax codes in their accounting app). */
@@ -104,12 +127,12 @@ export async function buildAcombaCsvForJob(args: {
   const shipTo = buildShipToLine({
     contactName: job.siteContactName ?? project.defaultSiteContactName,
     contactPhone: job.siteContactPhone ?? project.defaultSiteContactPhone,
-    address1: project.shipAddress1,
-    address2: project.shipAddress2,
-    city: project.shipCity,
-    province: project.shipProvince,
-    postal: project.shipPostal,
-    country: project.shipCountry,
+    address1: deliveryShip?.shipAddress1 ?? null,
+    address2: resolvedDelivery.usesJobAddress ? null : project.shipAddress2,
+    city: deliveryShip?.shipCity ?? null,
+    province: deliveryShip?.shipProvince ?? null,
+    postal: deliveryShip?.shipPostal ?? null,
+    country: deliveryShip?.shipCountry ?? null,
     isDelivery,
   });
 

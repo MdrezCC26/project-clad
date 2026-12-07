@@ -4,6 +4,7 @@ import prisma from "../db.server";
 import { resolveJobDelivery } from "./jobDelivery";
 import {
   computeDeliveredPercent,
+  deliveryFeePerDrop,
   deliveryPhaseHasProgress,
   formatPhaseDeliveredSummary,
   isJobFullyDelivered,
@@ -211,7 +212,7 @@ function jobMoney(
 
   let deliveryFee = 0;
   if (resolved.method === "delivery") {
-    deliveryFee = totalDeliveryFeesFromPhases(phaseViews, resolved, shopDeliveryFee);
+    deliveryFee = totalDeliveryFeesFromPhases(phaseViews, resolved);
   }
 
   const subtotal = job.items.reduce(
@@ -358,11 +359,7 @@ function jobToDeliveredRows(
   for (const phase of phasesWithProgress) {
     const dropSub = dropSubtotal(phase, job.items);
     const dropDelivery =
-      resolved.method === "delivery" && phase.hasPhoto
-        ? phase.deliveryFeeAmount > 0
-          ? phase.deliveryFeeAmount
-          : shopDeliveryFee
-        : 0;
+      phase.hasPhoto ? deliveryFeePerDrop(resolved) : 0;
     const dropTax = orderTaxFromSubtotal(dropSub + dropDelivery, {
       pricesIncludeTax: false,
     });

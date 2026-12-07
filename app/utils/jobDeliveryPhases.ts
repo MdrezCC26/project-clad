@@ -176,20 +176,23 @@ export function formatPhaseDeliveredSummary(
   return parts.length > 0 ? parts.join("; ") : "—";
 }
 
-/** Total delivery fees for display: one shop fee per confirmed delivery. */
+/**
+ * Fee charged for one delivery drop of this order: the order's staff override when set, else the
+ * shop flat fee; 0 for pickup. Always taken from the order's current settings (not the copy stored
+ * on each phase), so changing an order's delivery settings or fee updates every invoice and total.
+ */
+export function deliveryFeePerDrop(resolved: ResolvedJobDelivery): number {
+  return resolved.method === "delivery" ? resolved.fee : 0;
+}
+
+/** Total delivery fees for display: one per-drop fee per confirmed delivery. */
 export function totalDeliveryFeesFromPhases(
   phases: DeliveryPhaseView[],
   resolved: ResolvedJobDelivery,
-  shopDeliveryFee: number,
 ): number {
-  if (resolved.method !== "delivery") return 0;
-  return phases
-    .filter((p) => p.hasPhoto)
-    .reduce((sum, p) => {
-      const fee =
-        p.deliveryFeeAmount > 0 ? p.deliveryFeeAmount : shopDeliveryFee;
-      return sum + fee;
-    }, 0);
+  const fee = deliveryFeePerDrop(resolved);
+  if (fee <= 0) return 0;
+  return phases.filter((p) => p.hasPhoto).length * fee;
 }
 
 export type PhaseSaveInput = {

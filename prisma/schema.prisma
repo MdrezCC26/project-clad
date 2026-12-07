@@ -141,6 +141,8 @@ model Job {
   fulfillmentMethod     JobFulfillmentMethod?
   /// Per-order delivery: inherit project settings, force pickup, or delivery (optional job ship-to).
   deliveryMode          JobDeliveryMode @default(inherit)
+  /// Staff-set delivery fee for this order, per delivery drop (CAD). Null = shop flat fee.
+  deliveryFeeOverride   Decimal? @db.Decimal(10, 2)
   /// Last saved delivery plan: single | recurring (legacy: custom, at_a_time)
   deliveryPlanMode        String?
   /// JSON map of jobItemId → qty per delivery (recurring mode)

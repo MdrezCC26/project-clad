@@ -19,8 +19,8 @@ export type ShopSettingsNavSlice = {
 /** Example for admin placeholder — Canadian Cladding storefront paths (same host as app proxy). */
 export const STOREFRONT_APP_NAV_JSON_PLACEHOLDER = `[
   { "label": "Steel Products", "url": "/collections/all" },
-  { "label": "Aluminum Products", "url": "/pages/contact?view=vedrex" },
-  { "label": "Projects", "url": "/apps/project-clad/projects" }
+  { "label": "My Projects", "url": "/apps/project-clad/projects" },
+  { "label": "Vedrex Aluminum Products", "url": "/pages/contact?view=vedrex" }
 ]`;
 
 function parseNavLinkArray(
@@ -59,9 +59,9 @@ export function parseStorefrontNavLinksJson(
 }
 
 /**
- * When no JSON override: the Glass Steel theme menu's labels. Product links point at the store's
+ * When no JSON override: the store's theme menu labels and order (updated 2026-12-04). Product links point at the store's
  * home page because their real destinations differ per store — the live store sets them through
- * the menu JSON (Admin → Settings). Projects uses nav button 1's URL when set.
+ * the menu JSON (Admin → Settings). My Projects uses nav button 1's URL when set.
  */
 export function defaultStorefrontAppNavLinks(
   settings: ShopSettingsNavSlice,
@@ -71,8 +71,8 @@ export function defaultStorefrontAppNavLinks(
 
   return [
     { label: "Steel Products", url: "/" },
-    { label: "Aluminum Products", url: "/" },
-    { label: "Projects", url: projectsUrl },
+    { label: "My Projects", url: projectsUrl },
+    { label: "Vedrex Aluminum Products", url: "/" },
   ];
 }
 

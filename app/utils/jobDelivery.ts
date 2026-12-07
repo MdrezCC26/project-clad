@@ -49,8 +49,13 @@ export function normalizeJobDeliveryMode(
 export type ResolvedJobDelivery = {
   mode: JobDeliveryMode;
   method: "pickup" | "delivery";
+  /** Fee per delivery drop: the order's staff override when set, else the shop flat fee. */
   fee: number;
+  /** True when `fee` comes from the order's `deliveryFeeOverride`. */
+  feeIsOverride: boolean;
   addressLine: string | null;
+  /** The address this order ships to (order's own, else the project default); null for pickup. */
+  ship: ShipToFields | null;
   /** True when the displayed address comes from job-level ship fields. */
   usesJobAddress: boolean;
 };
@@ -60,17 +65,37 @@ function resolveDeliveryFeeAmount(feeResolver?: DeliveryFeeResolver): number {
   return typeof feeResolver === "function" ? feeResolver() : feeResolver;
 }
 
+/** Parses a stored fee override (Prisma Decimal, number or string); null when unset or invalid. */
+export function parseDeliveryFeeOverride(raw: unknown): number | null {
+  if (raw == null || raw === "") return null;
+  const n = Number(typeof raw === "object" ? String(raw) : raw);
+  if (!Number.isFinite(n) || n < 0) return null;
+  return Math.round(n * 100) / 100;
+}
+
+/**
+ * The one place that decides how an order is received, where it ships and what each delivery
+ * drop costs. Order page, emails, invoices, Shopify draft orders and packing slips all use it,
+ * so an order's own delivery settings win everywhere and the project's are only the default.
+ *
+ * - `deliveryMode: "pickup"` / `"delivery"`: the order's own choice. Delivery ships to the
+ *   order's address when complete, else the project's.
+ * - `"inherit"` (default): follow the project. Legacy orders whose `fulfillmentMethod` was set at
+ *   Order now keep that method.
+ */
 export function resolveJobDelivery(
   job: ShipToFields & {
     deliveryMode?: string | null;
     fulfillmentMethod?: string | null;
+    deliveryFeeOverride?: unknown;
   },
   project: ShipToFields & {
     receiveMode?: string | null;
   },
   feeResolver?: DeliveryFeeResolver,
 ): ResolvedJobDelivery {
-  const deliveryFee = resolveDeliveryFeeAmount(feeResolver);
+  const override = parseDeliveryFeeOverride(job.deliveryFeeOverride);
+  const deliveryFee = override ?? resolveDeliveryFeeAmount(feeResolver);
   const mode = normalizeJobDeliveryMode(job.deliveryMode);
 
   const pickupResolved = (
@@ -79,65 +104,64 @@ export function resolveJobDelivery(
     mode: resolvedMode,
     method: "pickup",
     fee: 0,
+    feeIsOverride: false,
     addressLine: null,
+    ship: null,
     usesJobAddress: false,
   });
 
-  if (mode === "pickup") {
-    return pickupResolved("pickup");
-  }
-
-  if (mode === "delivery") {
-    const jobComplete = hasCompleteShipToDetails(job);
-    const projectComplete = hasCompleteShipToDetails(project);
-    const usesJobAddress = jobComplete;
-    const ship = jobComplete ? job : project;
-    const addressLine = formatShipToOneLine(ship);
-    const canCharge =
-      jobComplete || (!jobComplete && projectComplete && !usesJobAddress);
+  const deliveryResolved = (
+    resolvedMode: JobDeliveryMode,
+  ): ResolvedJobDelivery => {
+    const usesJobAddress = hasCompleteShipToDetails(job);
+    const ship = usesJobAddress ? job : project;
+    const hasAddress = usesJobAddress || hasCompleteShipToDetails(project);
     return {
-      mode: "delivery",
+      mode: resolvedMode,
       method: "delivery",
-      fee: canCharge ? deliveryFee : 0,
-      addressLine,
+      /* No address yet → nothing to deliver to, so nothing charged until one is added. */
+      fee: hasAddress ? deliveryFee : 0,
+      feeIsOverride: hasAddress && override != null,
+      addressLine: formatShipToOneLine(ship),
+      ship: hasAddress
+        ? {
+            shipAddress1: ship.shipAddress1 ?? null,
+            shipCity: ship.shipCity ?? null,
+            shipProvince: ship.shipProvince ?? null,
+            shipPostal: ship.shipPostal ?? null,
+            shipCountry: ship.shipCountry?.trim() || "Canada",
+          }
+        : null,
       usesJobAddress,
     };
-  }
+  };
+
+  if (mode === "pickup") return pickupResolved("pickup");
+  if (mode === "delivery") return deliveryResolved("delivery");
 
   /* inherit — legacy: honor fulfillmentMethod once set at Order now */
   const legacyMethod = String(job.fulfillmentMethod || "")
     .trim()
     .toLowerCase();
-  if (legacyMethod === "pickup") {
-    return pickupResolved("inherit");
-  }
-  if (legacyMethod === "delivery") {
-    const jobComplete = hasCompleteShipToDetails(job);
-    const projectComplete = hasCompleteShipToDetails(project);
-    const usesJobAddress = jobComplete;
-    const ship = jobComplete ? job : project;
-    return {
-      mode: "inherit",
-      method: "delivery",
-      fee: projectComplete || jobComplete ? deliveryFee : 0,
-      addressLine: formatShipToOneLine(ship),
-      usesJobAddress,
-    };
-  }
+  if (legacyMethod === "pickup") return pickupResolved("inherit");
+  if (legacyMethod === "delivery") return deliveryResolved("inherit");
 
   const projectPickup =
     project.receiveMode === "pickup" || !hasCompleteShipToDetails(project);
-  if (projectPickup) {
-    return pickupResolved("inherit");
-  }
+  if (projectPickup) return pickupResolved("inherit");
+  return deliveryResolved("inherit");
+}
 
-  return {
-    mode: "inherit",
-    method: "delivery",
-    fee: deliveryFee,
-    addressLine: formatShipToOneLine(project),
-    usesJobAddress: false,
-  };
+/** Multi-line address for emails / documents (street; city, province postal; country). */
+export function shipToLines(ship: ShipToFields | null | undefined): string[] {
+  if (!ship) return [];
+  return [
+    ship.shipAddress1,
+    [ship.shipCity, ship.shipProvince, ship.shipPostal].filter((v) => v?.trim()).join(", "),
+    ship.shipCountry?.trim() || (ship.shipAddress1?.trim() ? "Canada" : ""),
+  ]
+    .map((l) => String(l ?? "").trim())
+    .filter(Boolean);
 }
 
 export function deliveryFeeForJob(

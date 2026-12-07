@@ -1,4 +1,6 @@
 import PDFDocument from "pdfkit";
+import { resolveJobDelivery, shipToLines } from "./jobDelivery";
+import { deliveryFeePerDrop } from "./jobDeliveryPhases";
 import type { Job, JobDeliveryPhase, JobDeliveryPhaseLine, JobItem, Project } from "@prisma/client";
 import { parseOrderLineCapture, parseVariantSnapshot } from "./variantInfo.server";
 import { orderTaxFromSubtotal } from "./orderDisplayTax";
@@ -25,16 +27,6 @@ function qtyForPhaseLine(
   return useActual ? row.quantityDelivered : row.quantityPlanned;
 }
 
-function phaseDeliveryFeeAmount(
-  phase: PhaseGraph,
-  shopDeliveryFee: number,
-  isDelivery: boolean,
-): number {
-  if (!isDelivery) return 0;
-  const stored = Number(phase.deliveryFeeAmount ?? 0);
-  return stored > 0 ? stored : shopDeliveryFee;
-}
-
 export async function buildPhasePdfBuffer(args: {
   mode: "packing" | "invoice";
   project: Project;
@@ -44,8 +36,9 @@ export async function buildPhasePdfBuffer(args: {
 }): Promise<Buffer> {
   const { mode, project, job, phase, shopDeliveryFee } = args;
   const useActual = phase.deliveredAt != null || phase.fulfillmentPhotoStorageKey != null;
-  const isDelivery =
-    String(job.fulfillmentMethod || "").trim().toLowerCase() === "delivery";
+  /* The order's own delivery settings and staff fee override win over the project's. */
+  const resolvedDelivery = resolveJobDelivery(job, project, shopDeliveryFee);
+  const deliveryLines = shipToLines(resolvedDelivery.ship);
 
   const doc = new PDFDocument({ margin: 48, size: "LETTER" });
   const chunks: Buffer[] = [];
@@ -62,6 +55,15 @@ export async function buildPhasePdfBuffer(args: {
   doc.text(`Order: ${job.name}`);
   if (job.purchaseOrderNumber) {
     doc.text(`PO: ${job.purchaseOrderNumber}`);
+  }
+  if (resolvedDelivery.method === "delivery") {
+    doc.text(
+      deliveryLines.length > 0
+        ? `Ship to: ${deliveryLines.join(", ")}`
+        : "Ship to: (not on file)",
+    );
+  } else {
+    doc.text("Fulfillment: Store pickup");
   }
   doc.text(
     `Delivery ${phase.sequence} — ${phase.scheduledDeliveryDate || "Date TBD"} ${phase.scheduledDeliveryWindow || ""}`.trim(),
@@ -93,7 +95,7 @@ export async function buildPhasePdfBuffer(args: {
   }
 
   if (mode === "invoice") {
-    const deliveryFee = phaseDeliveryFeeAmount(phase, shopDeliveryFee, isDelivery);
+    const deliveryFee = deliveryFeePerDrop(resolvedDelivery);
     const taxable = subtotal + deliveryFee;
     const tax = orderTaxFromSubtotal(taxable, { pricesIncludeTax: false });
     const total = Math.round((taxable + tax) * 100) / 100;

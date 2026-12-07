@@ -143,13 +143,18 @@ import {
   jobDeliveryPrismaData,
   jobIsDeliveryForDisplay,
   normalizeJobDeliveryMode,
+  parseDeliveryFeeOverride,
   resolveJobDelivery,
   isOrderDeliveryPlanLocked,
   isReorderEligibleOrderLifecycle,
   isJobDeliverySchemaError,
   type JobDeliveryMode,
 } from "../utils/jobDelivery";
-import { getShopDeliveryFee } from "../utils/shopDeliveryFee.server";
+import {
+  deliveryFeeToDecimal,
+  getShopDeliveryFee,
+  parseDeliveryFeeFromForm,
+} from "../utils/shopDeliveryFee.server";
 import {
   computeDeliveredPercent,
   deliveryPhaseHasProgress,
@@ -1269,6 +1274,8 @@ type JobView = {
   scheduledDeliveryWindow: string | null;
   fulfillmentMethod: string | null;
   deliveryMode: JobDeliveryMode;
+  /** Staff-set delivery fee per drop for this order; null = shop flat fee. */
+  deliveryFeeOverride: number | null;
   shipAddress1: string | null;
   shipCity: string | null;
   shipProvince: string | null;
@@ -2479,30 +2486,30 @@ function StaffPhaseDeliveryPanel({
               : "No open delivery to record. Reload the page and try again."}
           </p>
         )}
+        {canResetDelivery && hasRecordedDelivery ? (
+          <Form
+            method="post"
+            action={actionUrl}
+            className="project-clad-fulfil-reset"
+            data-projectclad-confirm="Reset all delivery progress for this order? Delivered quantities, photos, and documents will be cleared so you can record deliveries again."
+          >
+            <input type="hidden" name="intent" value="reset-order-delivery" />
+            <input type="hidden" name="jobId" value={job.id} />
+            {/* Destructive and rarely wanted, so it sits last and stays quiet rather than
+                competing with Confirm delivery for the same glance. */}
+            <button type="submit" className="project-clad-fulfil-reset__btn">
+              Reset delivery progress
+            </button>
+            <span className="project-clad-fulfil-hint">
+              Clears recorded quantities, photos and documents for
+              {confirmedCount > 0
+                ? ` all ${confirmedCount} confirmed deliver${confirmedCount === 1 ? "y" : "ies"}`
+                : " this order"}
+              .
+            </span>
+          </Form>
+        ) : null}
       </section>
-      {canResetDelivery && hasRecordedDelivery ? (
-        <Form
-          method="post"
-          action={actionUrl}
-          className="project-clad-fulfil-reset"
-          data-projectclad-confirm="Reset all delivery progress for this order? Delivered quantities, photos, and documents will be cleared so you can record deliveries again."
-        >
-          <input type="hidden" name="intent" value="reset-order-delivery" />
-          <input type="hidden" name="jobId" value={job.id} />
-          {/* Destructive and rarely wanted, so it sits last and stays quiet rather than
-              competing with Confirm delivery for the same glance. */}
-          <button type="submit" className="project-clad-fulfil-reset__btn">
-            Reset delivery progress
-          </button>
-          <span className="project-clad-fulfil-hint">
-            Clears recorded quantities, photos and documents for
-            {confirmedCount > 0
-              ? ` all ${confirmedCount} confirmed deliver${confirmedCount === 1 ? "y" : "ies"}`
-              : " this order"}
-            .
-          </span>
-        </Form>
-      ) : null}
     </div>
   );
 }
@@ -2565,25 +2572,8 @@ function OrderDeliveryFulfillmentSection({
           <StaffFulfillmentPhotoUpload job={job} projectId={projectId} />
         </section>
       ) : null}
-      {job.orderLifecycleStatus === "delivered" ? (
-        <section className="project-clad-fulfil-block">
-          <h3 className="project-clad-fulfil-block__title">Payment</h3>
-          <Form
-            method="post"
-            action={`/apps/project-clad/project?id=${projectId}`}
-            className="project-clad-fulfil-actions"
-          >
-            <input type="hidden" name="intent" value="staff-mark-order-paid" />
-            <input type="hidden" name="jobId" value={job.id} />
-            <button type="submit" className="project-clad-button">
-              Mark paid
-            </button>
-          </Form>
-          <p className="project-clad-fulfil-hint">
-            Marks the order complete once the invoice has been settled.
-          </p>
-        </section>
-      ) : null}
+      {/* No separate "Mark paid" button: Order status → Order complete does the same thing
+          (paidAt, Mission Control, settles the backup draft order). */}
     </div>
   );
 }
@@ -3639,6 +3629,7 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
         scheduledDeliveryWindow: job.scheduledDeliveryWindow ?? null,
         fulfillmentMethod: job.fulfillmentMethod ?? null,
         deliveryMode: normalizeJobDeliveryMode(job.deliveryMode),
+        deliveryFeeOverride: parseDeliveryFeeOverride(job.deliveryFeeOverride),
         shipAddress1: job.shipAddress1 ?? null,
         shipCity: job.shipCity ?? null,
         shipProvince: job.shipProvince ?? null,
@@ -4765,7 +4756,6 @@ export const action = async ({ request }: ActionFunctionArgs) => {
         const backup = await createBackupDraftOrderForJob({
           shop,
           jobId,
-          deliveryFeeAmount: resolvedDelivery.fee,
         });
         if (backup.ok) {
           console.log(
@@ -5019,6 +5009,10 @@ export const action = async ({ request }: ActionFunctionArgs) => {
       }
     }
     const deliveryPayload = jobDeliveryPrismaData(deliveryMode, ship);
+    /* The Delivery & status dialog no longer edits the delivery plan or preferred date
+       (2026-12-04): it sends neither field, and then the order's stored schedule and plan are
+       left exactly as they are. Older clients that still send them keep working. */
+    const planFieldsSent = formData.has("deliveryPlanMode");
     const planMode = normalizeDeliveryPlanMode(
       String(formData.get("deliveryPlanMode") || ""),
     );
@@ -5046,6 +5040,7 @@ export const action = async ({ request }: ActionFunctionArgs) => {
      * delivery plan on every older order.
      */
     if (
+      planFieldsSent &&
       dateRaw !== (job.scheduledDeliveryDate ?? "") &&
       dateRaw &&
       isYmdBeforeMin(
@@ -5061,12 +5056,36 @@ export const action = async ({ request }: ActionFunctionArgs) => {
         { status: 400 },
       );
     }
+    /* Per-order delivery cost: staff only, and only when the field was sent. Blank clears the
+       override (back to the shop fee); pickup orders never carry one. */
+    let feeOverrideData: { deliveryFeeOverride: Prisma.Decimal | null } | null = null;
+    if (viewerCanFulfill && formData.has("deliveryFeeOverride")) {
+      const rawFee = String(formData.get("deliveryFeeOverride") ?? "").trim();
+      const parsedFee = rawFee ? parseDeliveryFeeFromForm(rawFee) : null;
+      if (rawFee && parsedFee == null) {
+        return Response.json(
+          { error: "Enter a delivery cost of $0 or more, or leave it blank for the shop fee." },
+          { status: 400 },
+        );
+      }
+      feeOverrideData = {
+        deliveryFeeOverride:
+          deliveryMode === "pickup" || parsedFee == null
+            ? null
+            : deliveryFeeToDecimal(parsedFee),
+      };
+    }
     await prisma.job.update({
       where: { id: jobId },
       data: {
         ...deliveryPayload,
-        scheduledDeliveryDate: dateRaw || null,
-        scheduledDeliveryWindow: windowRaw || null,
+        ...(feeOverrideData ?? {}),
+        ...(planFieldsSent
+          ? {
+              scheduledDeliveryDate: dateRaw || null,
+              scheduledDeliveryWindow: windowRaw || null,
+            }
+          : {}),
       },
     });
 
@@ -5085,7 +5104,9 @@ export const action = async ({ request }: ActionFunctionArgs) => {
       const itemIds = new Set(jobAfter.items.map((i) => i.id));
 
       let phasesInput: PhaseSaveInput[] | null = null;
-      if (planMode === "recurring" && resolvedAfter.method === "delivery") {
+      if (!planFieldsSent) {
+        /* Plan untouched: keep the stored plan reference and phases. */
+      } else if (planMode === "recurring" && resolvedAfter.method === "delivery") {
         const batchRaw = String(formData.get("deliveryBatchJson") || "").trim();
         const atATimePayload = batchRaw
           ? parseAtATimeDeliveryPayload(batchRaw, itemIds)
@@ -5222,7 +5243,7 @@ export const action = async ({ request }: ActionFunctionArgs) => {
             throw planMetaErr;
           }
         }
-      } else if (resolvedAfter.method === "delivery") {
+      } else if (planFieldsSent && resolvedAfter.method === "delivery") {
         try {
           await prisma.job.update({
             where: { id: jobId },
@@ -6603,10 +6624,6 @@ export const action = async ({ request }: ActionFunctionArgs) => {
       await createBackupDraftOrderForJob({
         shop,
         jobId: newJobId,
-        deliveryFeeAmount:
-          fulfillmentMethod === "delivery"
-            ? await getShopDeliveryFee(shop)
-            : 0,
       });
     } catch (err) {
       console.error("[project-clad] reorder backup draft failed:", err);
@@ -7357,11 +7374,7 @@ export default function ProjectDetailPage() {
   const feeForJob = (job: JobView) => {
     const resolved = resolveJobDelivery(job, projectDeliveryCtx, shopDeliveryFee);
     if (resolved.method !== "delivery") return 0;
-    return totalDeliveryFeesFromPhases(
-      job.deliveryPhases,
-      resolved,
-      shopDeliveryFee,
-    );
+    return totalDeliveryFeesFromPhases(job.deliveryPhases, resolved);
   };
 
   /*
@@ -8995,209 +9008,38 @@ export default function ProjectDetailPage() {
                 shipPostal={null}
               />
             </div>
-            <div
-              className="project-clad-order-delivery-modal__phases project-clad-delivery-plan"
-              data-projectclad-delivery-phases-wrap
-              hidden
-            >
-              <p className="project-clad-delivery-plan__heading">Delivery plan</p>
-              <fieldset className="project-clad-delivery-plan-mode">
-                <legend className="project-clad-sr-only">Delivery plan mode</legend>
-                <label className="project-clad-delivery-plan-mode__option">
-                  <input
-                    type="radio"
-                    name="deliveryPlanMode"
-                    value="single"
-                    defaultChecked
-                    data-projectclad-delivery-plan-mode
-                  />
-                  <span className="project-clad-delivery-plan-mode__label">
-                    Full Delivery
-                  </span>
-                </label>
-                <label className="project-clad-delivery-plan-mode__option">
-                  <input
-                    type="radio"
-                    name="deliveryPlanMode"
-                    value="recurring"
-                    data-projectclad-delivery-plan-mode
-                  />
-                  <span className="project-clad-delivery-plan-mode__label">
-                    Recurring Partial Delivery
-                  </span>
-                </label>
-              </fieldset>
+            {viewerCanFulfill ? (
+              /* Staff only: the server ignores this field for anyone else. */
               <div
-                className="project-clad-delivery-plan__panel project-clad-order-delivery-modal__schedule"
-                data-projectclad-order-delivery-preferred-schedule
-              >
-                <p className="project-clad-delivery-plan__section-title">
-                  Preferred delivery (Ottawa)
-                </p>
-                <div
-                  className="project-clad-preferred-delivery-row"
-                  role="group"
-                  aria-label="Preferred delivery day and time"
-                >
-                  <div className="project-clad-preferred-delivery-field project-clad-preferred-delivery-field--date">
-                    <input
-                      type="date"
-                      name="scheduledDeliveryDate"
-                      data-projectclad-order-delivery-date
-                      min={preferredDeliveryDateMinYmd}
-                      className="project-clad-preferred-delivery-input"
-                      aria-label="Delivery day"
-                    />
-                  </div>
-                  <span className="project-clad-preferred-delivery-between">
-                    between
-                  </span>
-                  <div className="project-clad-preferred-delivery-field project-clad-preferred-delivery-field--time">
-                    <select
-                      name="scheduledDeliveryWindow"
-                      data-projectclad-order-delivery-window
-                      className="project-clad-preferred-delivery-input"
-                      aria-label="Delivery time"
-                      disabled
-                    >
-                      <option value="">Select a day first…</option>
-                      {OTTAWA_DELIVERY_HOUR_WINDOWS.map((w) => (
-                        <option key={w} value={w}>
-                          {w}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                </div>
-                <div data-projectclad-delivery-fee-anchor-single />
-              </div>
-              <div
-                className="project-clad-delivery-plan__panel project-clad-delivery-plan__panel--recurring"
-                data-projectclad-delivery-recurring-panel
+                className="project-clad-order-delivery-modal__fee"
+                data-projectclad-order-delivery-fee-wrap
                 hidden
               >
-                <div className="project-clad-delivery-plan__section">
-                  <p className="project-clad-delivery-plan__section-title">
-                    Quantities per delivery
-                  </p>
-                  <div
-                    data-projectclad-delivery-batch-list
-                    className="project-clad-delivery-batch-list"
-                  />
-                  <div data-projectclad-delivery-fee-anchor-recurring>
-                    <div
-                      className="project-clad-muted project-clad-order-delivery-modal__fee project-clad-delivery-fee-preview"
-                      data-projectclad-delivery-fee-preview
-                    >
-                      <p
-                        className="project-clad-delivery-fee-preview__rate"
-                        data-projectclad-delivery-fee-rate
-                      />
-                      <p
-                        className="project-clad-delivery-fee-preview__total"
-                        data-projectclad-delivery-fee-total
-                        hidden
-                      />
-                    </div>
-                  </div>
-                </div>
-                <div className="project-clad-delivery-plan__section">
-                  <p className="project-clad-delivery-plan__section-title">
-                    First delivery (Ottawa)
-                  </p>
-                  <div
-                    className="project-clad-preferred-delivery-row"
-                    role="group"
-                    aria-label="First recurring delivery day and time"
-                  >
-                    <div className="project-clad-preferred-delivery-field project-clad-preferred-delivery-field--date">
-                      <input
-                        type="date"
-                        name="deliveryRecurringStartDate"
-                        data-projectclad-delivery-recurring-start-date
-                        min={preferredDeliveryDateMinYmd}
-                        className="project-clad-preferred-delivery-input"
-                        aria-label="First delivery day"
-                      />
-                    </div>
-                    <span className="project-clad-preferred-delivery-between">
-                      between
-                    </span>
-                    <div className="project-clad-preferred-delivery-field project-clad-preferred-delivery-field--time">
-                      <select
-                        name="deliveryRecurringStartWindow"
-                        data-projectclad-delivery-recurring-start-window
-                        className="project-clad-preferred-delivery-input"
-                        aria-label="First delivery time"
-                        disabled
-                      >
-                        <option value="">Select a day first…</option>
-                        {OTTAWA_DELIVERY_HOUR_WINDOWS.map((w) => (
-                          <option key={w} value={w}>
-                            {w}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                  </div>
-                </div>
-                <div
-                  className="project-clad-delivery-plan__section"
-                  data-projectclad-delivery-recurring-schedule
+                <label
+                  className="project-clad-delivery-plan__section-title"
+                  htmlFor="order-delivery-fee-override"
                 >
-                  <p className="project-clad-delivery-plan__section-title">
-                    Repeat schedule
-                  </p>
-                  <div className="project-clad-delivery-recurring-schedule__grid">
-                    <label className="project-clad-delivery-recurring-schedule__field">
-                      <span>Repeat every</span>
-                      <select
-                        name="deliveryRepeatIntervalDays"
-                        data-projectclad-delivery-repeat-interval
-                        className="project-clad-preferred-delivery-input"
-                        defaultValue="7"
-                      >
-                        <option value="1">Every day</option>
-                        <option value="2">Every 2 days</option>
-                        <option value="3">Every 3 days</option>
-                        <option value="7">Every 7 days</option>
-                        <option value="14">Every 14 days</option>
-                        <option value="21">Every 21 days</option>
-                        <option value="30">Every 30 days</option>
-                      </select>
-                    </label>
-                    <label className="project-clad-delivery-recurring-schedule__field">
-                      <span>End by (optional)</span>
-                      <input
-                        type="date"
-                        name="deliveryRepeatEndDate"
-                        data-projectclad-delivery-repeat-end
-                        min={preferredDeliveryDateMinYmd}
-                        className="project-clad-preferred-delivery-input"
-                        aria-label="Last scheduled delivery date"
-                      />
-                    </label>
-                  </div>
+                  Delivery cost per delivery
+                </label>
+                <div className="project-clad-order-delivery-modal__fee-row">
+                  <span aria-hidden="true">$</span>
+                  <input
+                    id="order-delivery-fee-override"
+                    type="number"
+                    name="deliveryFeeOverride"
+                    min="0"
+                    step="0.01"
+                    inputMode="decimal"
+                    placeholder={shopDeliveryFee.toFixed(2)}
+                    data-projectclad-order-delivery-fee
+                    className="project-clad-pricing-password-input"
+                  />
                 </div>
+                <p className="project-clad-order-delivery-modal__fee-hint">
+                  0 for free delivery
+                </p>
               </div>
-              <p
-                className="project-clad-delivery-plan__preview project-clad-muted"
-                data-projectclad-delivery-phase-preview
-                role="status"
-              />
-              <input
-                type="hidden"
-                name="deliveryPhasesJson"
-                data-projectclad-delivery-phases-json
-                value=""
-              />
-              <input
-                type="hidden"
-                name="deliveryBatchJson"
-                data-projectclad-delivery-batch-json
-                value=""
-              />
-            </div>
+            ) : null}
             <p
               className="project-clad-muted project-clad-approval-msg"
               data-projectclad-order-delivery-message
@@ -9209,7 +9051,7 @@ export default function ProjectDetailPage() {
               hidden
               role="status"
             >
-              Delivery plan is locked after the order has been fully delivered.
+              Delivery settings are locked after the order has been fully delivered.
               Use Fulfillment or Documents for delivery progress and paperwork.
             </p>
             <div className="project-clad-actions project-clad-reject-modal-actions">
@@ -9218,7 +9060,7 @@ export default function ProjectDetailPage() {
                 className="project-clad-button project-clad-reject-modal-btn"
                 data-projectclad-order-delivery-save
               >
-                Save plan
+                Save
               </button>
               <button
                 type="button"
@@ -10062,8 +9904,8 @@ export default function ProjectDetailPage() {
                         ? "Update plan · completed deliveries stay as recorded"
                         : resolvedJobDelivery.method === "pickup"
                         ? "Store pickup · no delivery fee"
-                        : resolvedJobDelivery.fee > 0
-                          ? `Delivery · $${shopDeliveryFee.toFixed(2)} per phase`
+                        : resolvedJobDelivery.fee > 0 || resolvedJobDelivery.feeIsOverride
+                          ? `Delivery · $${resolvedJobDelivery.fee.toFixed(2)} per delivery`
                           : "Delivery · add address";
                     const canEditDeliveryPlan =
                       (canEdit || viewerCanFulfill) && !deliveryOptionsLocked;
@@ -10078,6 +9920,10 @@ export default function ProjectDetailPage() {
                           "data-projectclad-delivery-options": "",
                           "data-job-id": job.id,
                           "data-delivery-mode": job.deliveryMode,
+                          "data-delivery-fee-override":
+                            job.deliveryFeeOverride != null
+                              ? job.deliveryFeeOverride.toFixed(2)
+                              : "",
                           "data-ship-address1": job.shipAddress1 ?? "",
                           "data-ship-city": job.shipCity ?? "",
                           "data-ship-province": job.shipProvince ?? "",

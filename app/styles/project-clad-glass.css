@@ -5313,3 +5313,303 @@ details.project-clad-edit-mode .project-clad-order-po-pdf__empty {
     padding-top: 1.25rem;
   }
 }
+
+/* Delivery & status dialog: staff-only per-order delivery cost (per delivery drop). */
+.project-clad-order-delivery-modal__fee {
+  display: grid;
+  gap: 0.4rem;
+  margin-top: 0.75rem;
+}
+
+.project-clad-order-delivery-modal__fee[hidden] {
+  display: none;
+}
+
+.project-clad-order-delivery-modal__fee-row {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  max-width: 12rem;
+}
+
+.project-clad-order-delivery-modal__fee-row input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.project-clad-order-delivery-modal__fee-hint {
+  margin: 0;
+  color: var(--color-on-surface-secondary);
+  font-size: 0.8125rem;
+}
+
+/* ---- Delivery & status dialog: tabs that had no Glass Steel styles (2026-12-04).
+   Without these, row text ran together ("Delivery 1Confirmed"), the status select stacked
+   above Apply, and the reset / select-all buttons rendered as bare grey browser buttons. */
+
+/* Fulfillment: order status select + Apply on one row. */
+.project-clad-staff-fulfillment-status-form {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.project-clad-staff-fulfillment-status-row {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+}
+
+.project-clad-staff-fulfillment-status-row select {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.project-clad-staff-fulfillment-status-row .project-clad-button {
+  flex: 0 0 auto;
+}
+
+.project-clad-staff-fulfillment-status-hint {
+  margin: 0;
+  color: var(--color-on-surface-secondary);
+  font-size: 0.8125rem;
+}
+
+.project-clad-staff-phase-delivery {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+/* Record a delivery: line table. */
+.project-clad-fulfil-form {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.project-clad-fulfil-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.875rem;
+}
+
+.project-clad-fulfil-table th,
+.project-clad-fulfil-table td {
+  padding: 0.5rem 0;
+  border-bottom: 1px solid rgb(237 241 245 / 0.08);
+  text-align: left;
+  vertical-align: middle;
+}
+
+.project-clad-fulfil-table thead th {
+  padding-top: 0;
+  color: var(--color-on-surface-secondary);
+  font-size: 0.75rem;
+  font-weight: 500;
+}
+
+.project-clad-fulfil-table__line {
+  padding-right: 1rem;
+  font-weight: 500;
+}
+
+/* Remaining and Delivered are centred in their own columns, with a gap between them, so the
+   number and the qty box never touch. */
+.project-clad-fulfil-table .project-clad-fulfil-table__num {
+  width: 7rem;
+  padding-left: 0.75rem;
+  text-align: center;
+}
+
+/* The dialog's input rule makes number fields full width; keep this one compact and centred. */
+.project-clad-fulfil-table input.project-clad-fulfil-qty {
+  display: block;
+  width: 4.5rem;
+  margin: 0 auto;
+  text-align: center;
+}
+
+/* Photo picker: label + "Required" tag above the file input. */
+.project-clad-fulfil-photo {
+  display: flex;
+  flex-direction: column;
+  gap: 0.375rem;
+}
+
+.project-clad-fulfil-photo__label {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.875rem;
+  font-weight: 500;
+}
+
+.project-clad-fulfil-photo__required {
+  padding: 0.125rem 0.5rem;
+  border-radius: 9999px;
+  background: rgb(237 241 245 / 0.1);
+  color: var(--color-on-surface-secondary);
+  font-size: 0.6875rem;
+  font-weight: 500;
+  letter-spacing: 0.04em;
+}
+
+.project-clad-fulfil-photo__input {
+  max-width: 100%;
+  color: var(--color-on-surface-secondary);
+  font-size: 0.8125rem;
+}
+
+.project-clad-fulfil-photo__input::file-selector-button {
+  margin-right: 0.75rem;
+  padding: 0.5rem 1rem;
+  border: 1px solid rgb(237 241 245 / 0.2);
+  border-radius: 0.625rem;
+  background: rgb(237 241 245 / 0.06);
+  color: var(--color-on-surface);
+  font: inherit;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+/* Quiet secondary buttons: Reset delivery progress, Select all. */
+.project-clad-fulfil-reset__btn {
+  flex: 0 0 auto;
+  min-height: 2.25rem;
+  padding: 0 0.875rem;
+  border: 1px solid rgb(237 241 245 / 0.2);
+  border-radius: 0.625rem;
+  background: transparent;
+  color: var(--color-on-surface);
+  font: inherit;
+  font-size: 0.8125rem;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.project-clad-fulfil-reset__btn:hover {
+  background: rgb(237 241 245 / 0.08);
+}
+
+.project-clad-fulfil-reset {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid rgb(237 241 245 / 0.08);
+}
+
+.project-clad-fulfil-reset .project-clad-fulfil-reset__btn {
+  border-color: rgb(239 68 68 / 0.45);
+  color: #fca5a5;
+}
+
+.project-clad-fulfil-reset .project-clad-fulfil-reset__btn:hover {
+  background: rgb(239 68 68 / 0.12);
+}
+
+.project-clad-fulfil-hint,
+.project-clad-fulfil-empty {
+  margin: 0;
+}
+
+/* Batch: one selectable card per order — checkbox, then title over two meta lines. */
+.project-clad-batch-row {
+  padding: 0;
+}
+
+.project-clad-batch-row__label {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: flex-start;
+  gap: 0.75rem;
+  padding: 0.75rem 0;
+  cursor: pointer;
+}
+
+.project-clad-batch-row__check {
+  flex: 0 0 auto;
+  width: 1.125rem;
+  height: 1.125rem;
+  margin: 0.125rem 0 0;
+  accent-color: var(--color-accent);
+}
+
+.project-clad-batch-row__text {
+  display: flex;
+  flex-direction: column;
+  gap: 0.125rem;
+  min-width: 0;
+}
+
+.project-clad-batch-row__title {
+  font-size: 0.9375rem;
+  font-weight: 600;
+}
+
+.project-clad-batch-row__meta {
+  color: var(--color-on-surface-secondary);
+  font-size: 0.8125rem;
+}
+
+/* Documents: one card per confirmed drop. */
+.project-clad-delivery-docs {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.project-clad-delivery-doc {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  padding: 0.75rem 0.875rem;
+  border: 1px solid rgb(237 241 245 / 0.08);
+  border-radius: 0.75rem;
+  background: rgb(237 241 245 / 0.03);
+}
+
+.project-clad-delivery-doc__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.project-clad-delivery-doc__title {
+  font-size: 0.9375rem;
+  font-weight: 600;
+}
+
+.project-clad-delivery-doc__status {
+  padding: 0.125rem 0.5rem;
+  border-radius: 9999px;
+  background: rgb(237 241 245 / 0.1);
+  color: var(--color-on-surface-secondary);
+  font-size: 0.75rem;
+  font-weight: 500;
+}
+
+.project-clad-delivery-doc__status.is-confirmed {
+  background: rgb(34 197 94 / 0.15);
+  color: #86efac;
+}
+
+.project-clad-delivery-doc__meta {
+  margin: 0;
+  color: var(--color-on-surface-secondary);
+  font-size: 0.8125rem;
+}
+
+.project-clad-delivery-doc__photo {
+  align-self: flex-start;
+  color: var(--color-on-surface);
+  font-size: 0.8125rem;
+  font-weight: 500;
+  text-underline-offset: 0.2em;
+}

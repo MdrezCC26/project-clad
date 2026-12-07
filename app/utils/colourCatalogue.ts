@@ -30,44 +30,45 @@ function matchesAny(haystack: string, needles: string[]): boolean {
   return needles.some((n) => n && haystack.includes(n));
 }
 
+/** Swatch families: first match wins, so more specific names come before broader ones. */
+const COLOUR_FAMILIES: Array<{ needles: string[]; hex: string }> = [
+  { needles: ["galvanized", "galv", "0000"], hex: "#b4bcc4" },
+  { needles: ["slate"], hex: "#5b6770" },
+  { needles: ["charcoal", "graphite"], hex: "#3d4551" },
+  { needles: ["black"], hex: "#1a1a1a" },
+  { needles: ["white"], hex: "#f2f2f2" },
+  { needles: ["brown", "espresso", "bronze"], hex: "#5c4033" },
+  { needles: ["red", "brick"], hex: "#9b2e2e" },
+  { needles: ["green"], hex: "#2d4a3a" },
+  { needles: ["blue", "navy"], hex: "#1e3a5f" },
+  { needles: ["beige", "tan", "sand"], hex: "#c9b8a0" },
+  { needles: ["cream", "ivory", "almond"], hex: "#ebe4d6" },
+];
+
 /**
- * Returns a catalogue row when `raw` matches a known finish/colour name; otherwise `null`
- * so callers can fall back to a plain text chip.
+ * The customer's own colour name, minus a leading numeric code ("0000 — GALVANIZED" →
+ * "Galvanized"). All-caps names are title-cased; anything else is kept as written.
+ */
+function colourDisplayName(raw: string): string {
+  const t = raw.trim().replace(/\s+/g, " ");
+  const name = t.replace(/^\d[\d\s]*[-–—]\s*/, "").trim() || t;
+  if (name !== name.toUpperCase()) return name;
+  return name.toLowerCase().replace(/\b\p{L}/gu, (c) => c.toUpperCase());
+}
+
+/**
+ * Returns the colour exactly as the customer picked it (`display`) plus a swatch colour from its
+ * family when the name is recognised; otherwise `null` so callers can fall back to a plain chip.
+ * The family only picks the swatch: it must never replace the name, or "Slate Grey" would read
+ * as "Charcoal".
  */
 export function resolveColourCatalogueLine(raw: string): ColourCatalogueLine | null {
   const keys = colourKeyVariants(raw);
   if (keys.length === 0) return null;
 
-  for (const k of keys) {
-    if (matchesAny(k, ["galvanized", "galv", "0000"])) {
-      return { display: "Galvanized", hex: "#b4bcc4" };
-    }
-    if (matchesAny(k, ["black", "matte black", "jet black"])) {
-      return { display: "Black", hex: "#1a1a1a" };
-    }
-    if (matchesAny(k, ["white", "bright white", "off white", "off-white"])) {
-      return { display: "White", hex: "#f2f2f2" };
-    }
-    if (matchesAny(k, ["charcoal", "graphite", "slate grey", "slate gray"])) {
-      return { display: "Charcoal", hex: "#3d4551" };
-    }
-    if (matchesAny(k, ["brown", "espresso", "bronze"])) {
-      return { display: "Brown", hex: "#5c4033" };
-    }
-    if (matchesAny(k, ["red", "brick red"])) {
-      return { display: "Red", hex: "#9b2e2e" };
-    }
-    if (matchesAny(k, ["green", "hunter green", "forest green"])) {
-      return { display: "Green", hex: "#2d4a3a" };
-    }
-    if (matchesAny(k, ["blue", "navy", "royal blue"])) {
-      return { display: "Blue", hex: "#1e3a5f" };
-    }
-    if (matchesAny(k, ["beige", "tan", "sand", "sandstone"])) {
-      return { display: "Sand", hex: "#c9b8a0" };
-    }
-    if (matchesAny(k, ["cream", "ivory", "almond"])) {
-      return { display: "Cream", hex: "#ebe4d6" };
+  for (const family of COLOUR_FAMILIES) {
+    if (keys.some((k) => matchesAny(k, family.needles))) {
+      return { display: colourDisplayName(raw), hex: family.hex };
     }
   }
 
